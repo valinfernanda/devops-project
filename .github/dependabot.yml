@@ -2,6 +2,14 @@
 # Dependabot: GitHub's bot that opens pull requests when a dependency has a new
 # version. Each PR then goes through the full CI pipeline before you merge it,
 # so updates are automatic, but never untested.
+#
+# Each ecosystem below only reads ONE kind of line (rules fixed by GitHub):
+#   pip             → "name==version" in requirements*.txt / .in
+#   docker          → "FROM image:tag@sha256:..." in Dockerfiles
+#   github-actions  → "uses: owner/action@<SHA>" in .github/workflows/*.yml
+# Anything else is invisible to Dependabot. Example: the tool images in ci.yml
+# "env:" (TRIVY_IMAGE, ...) are NOT "uses:" lines, so no PR ever comes for them:
+# bump those by hand, in ci.yml AND scripts/ci-local.sh.
 # =============================================================================
 version: 2
 updates:

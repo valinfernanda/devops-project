@@ -29,7 +29,8 @@ concurrency:
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/taskapi
-  # Tool images pinned to exact versions (Dependabot can't update these; we bump them by hand).
+  # Tool images pinned to exact versions. Dependabot can't update these: it only reads "uses:" lines.
+  # Bump them by hand, here AND in scripts/ci-local.sh (same versions locally and in CI).
   HADOLINT_IMAGE: hadolint/hadolint:v2.15.1
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
   TRIVY_IMAGE: aquasec/trivy:0.76.2
