@@ -2,7 +2,7 @@
 
 Every technical term used in this project, in plain English, with where it first appears.
 Also: **HB** = [github-handbook](github-handbook.md).
-Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **Git** = [git-github-basics](git-github-basics.md).
+Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **Git** = [git-github-basics](git-github-basics.md).
 Updated every phase.
 
 ---
@@ -37,6 +37,13 @@ Updated every phase.
 | **CVE** | A public ID for a known security vulnerability | P2 2.5 |
 | **ConfigMap** | Kubernetes object holding NON-secret settings, injected into pods as env vars or files | P3 3.3 |
 | **CrashLoopBackOff** | Pod status: the container keeps crashing, Kubernetes waits longer before each restart | P3 3.1 |
+| **Apply** (`terraform apply`) | Carry out a plan: call the providers' APIs, then save the result in the state | P4 4.1 |
+| **Backend** (Terraform) | Where the state file is stored: `local` (a file) now, `azurerm` (a storage account) in Phase 8 | P4 4.3, 4.11 |
+| **Cattle, not pets** | Treat servers/clusters as replaceable (rebuild from code) instead of hand-caring for each one | P4 4.5 |
+| **`count`** (Terraform) | Create 0..N copies of a resource; `count = 0` = don't create it (optional resource) | P4 4.6 |
+| **CRD** (CustomResourceDefinition) | Adds a new object type to Kubernetes (e.g. `Gateway`); objects of that type can only exist after the CRD is installed | P3 3.7, P4 4.7 |
+| **Data source** (Terraform) | Something Terraform only reads, never creates (`data "terraform_remote_state" …`) | P4 4.1 |
+| **Declarative vs imperative** | Declarative = describe WHAT should exist (Terraform, Kubernetes YAML); imperative = list the steps HOW (a bash script) | P4 4.1 |
 
 ## D–H
 
@@ -80,6 +87,11 @@ Updated every phase.
 | **Helm chart / release / values** | Chart = templated package of manifests; release = one installed copy; values = the settings filled into the templates | P3 3.9 |
 | **Helm hook** | A template Helm runs at a specific moment (e.g. `pre-upgrade`), used for migrations and tests | P3 3.9 |
 | **HPA** (HorizontalPodAutoscaler) | Adds/removes pods automatically based on CPU (or other) usage | P3 3.8 G |
+| **Destroy** (`terraform destroy`) | Delete everything in a state, in reverse dependency order | P4 4.9 |
+| **Drift** | Reality no longer matches the code because someone changed it by hand; `terraform plan` shows it | P4 4.9 |
+| **`dynamic` block** | Terraform loop that writes N nested blocks (our N worker `node { }` blocks) | P4 4.4 |
+| **`for_each`** | Create one copy of a resource per item of a map/set, keyed by name (stable, unlike `count`) | P4 4.6 |
+| **HCL** | HashiCorp Configuration Language: the syntax of `.tf` files | P4 4.1 |
 
 ## I–N
 
@@ -110,6 +122,12 @@ Updated every phase.
 | **metrics-server** | Cluster add-on that collects CPU/memory per pod; needed by `kubectl top` and the HPA | P3 3.8 G |
 | **Namespace** (Kubernetes) | A "folder" inside the cluster that groups and isolates objects | P3 3.3 |
 | **NodePort** | A Service type that opens the same port (30000–32767) on every node | P3 3.7 |
+| **IaC** (Infrastructure as Code) | Describing servers, clusters, networks… in reviewed code files instead of clicking or typing commands | P4 4.1 |
+| **Import** (Terraform) | Adopt something that already exists into the state, so Terraform manages it from now on | P4 4.5, 4.9 |
+| **Init** (`terraform init`) | Download providers + modules, create/check the lock file, set up the backend | P4 4.5 |
+| **Layer** (Terraform) | A root module with its own state; ours: `cluster` → `platform`, applied in order | P4 4.2 |
+| **Lock file** (`.terraform.lock.hcl`) | Exact provider versions + hashes, committed so every machine downloads the same build | P4 4.3 |
+| **Module** (Terraform) | A folder of `.tf` files. Root module = where you run Terraform; child module = called with `module "x" { source = … }` | P4 4.1, 4.6 |
 
 ## O–R
 
@@ -143,6 +161,13 @@ Updated every phase.
 | **ReplicaSet** | Created by a Deployment; keeps a fixed number of pods of ONE version. One per rollout revision | P3 3.8 C |
 | **Requests / limits** | Request = CPU/RAM reserved for scheduling; limit = hard maximum | P3 3.6 |
 | **Rollout / rollback** | Rollout = replacing pods with a new version step by step; rollback (`rollout undo`) = go back to the previous one | P3 3.8 C–D |
+| **OpenTofu** | Open-source fork of Terraform (since 2023); runs the same code with `tofu` instead of `terraform` | P4 4.1 |
+| **Output** (Terraform) | A value a module exposes: printed after apply, readable by another layer | P4 4.4 |
+| **Plan** (`terraform plan`) | The list of changes Terraform would make (`+` create, `~` update, `-` destroy, `-/+` replace) | P4 4.1, 4.5 |
+| **Provider** (Terraform) | A plugin that talks to one system's API (kind, Helm, Kubernetes, Azure) | P4 4.1 |
+| **Remote state** (`terraform_remote_state`) | Reading another layer's outputs from its state file | P4 4.7 |
+| **Replace** (`-/+`) | A change that can't be made in place: Terraform deletes and recreates the resource | P4 4.9 |
+| **Resource** (Terraform) | One thing Terraform creates and owns, e.g. `kind_cluster.this` | P4 4.1 |
 
 ## S–Z
 
@@ -164,7 +189,7 @@ Updated every phase.
 | **Supply-chain attack** | Compromising a dependency/tool you use, instead of you directly | P2 2.6 |
 | **Tag** (Git tag) | A permanent name on a commit, e.g. `v1.0.0` | HB 2.8 |
 | **Tag** (image tag) | A human name for an image version (`:main`, `:sha-2c0c748`); can be moved | P2 2.6 |
-| **Terraform** | Tool that creates infrastructure from code files (Phase 4) | P0 0.4 |
+| **Terraform** | Tool that creates infrastructure from code files: you write what should exist, `plan` shows the changes, `apply` makes them | P0 0.4, P4 |
 | **tmpfs** | Storage in RAM; fast and wiped on stop (our `test-db`) | P1 1.13 |
 | **Trivy** | Vulnerability scanner for dependencies and images | P2 2.5 |
 | **Trunk-based / GitHub Flow / Git Flow** | Team branching strategies | HB Part 4 |
@@ -182,3 +207,9 @@ Updated every phase.
 | **StorageClass** | Describes HOW volumes are created (kind: `standard` = a folder on the node) | P3 3.4 |
 | **Startup probe** | Gives a slow app time to boot; liveness/readiness checks wait until it passes | P3 3.6 |
 | **Topology spread** | Rule to spread pods across nodes so one node failure doesn't take all copies | P3 3.6 |
+| **Sensitive** (Terraform output/variable) | Hidden on screen as `(sensitive value)`; still stored in plain text in the state | P4 4.4 |
+| **State** (`terraform.tfstate`) | Terraform's memory of what it created and the real IDs; contains secrets, never committed | P4 4.1, 4.11 |
+| **TFLint** | Linter for Terraform: unused variables, missing types/descriptions, naming… | P4 4.10 |
+| **Trivy config** | Trivy's misconfiguration scanner for IaC (Terraform, Helm, Kubernetes YAML, Dockerfiles) | P4 4.10 |
+| **Validation** (Terraform variable) | A rule checked at plan time that rejects bad input values | P4 4.4 |
+| **Variable** (Terraform) | An input of a module (`var.cluster_name`), set by default, tfvars file, `-var` or `TF_VAR_…` | P4 4.4 |
