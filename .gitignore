@@ -11,6 +11,8 @@ tfplan
 
 # Kubernetes / secrets
 kubeconfig*
+# the kind Terraform provider writes "<cluster name>-config" (admin key inside!) where terraform runs
+terraform/**/*-config
 *.pem
 *.key
 .env
