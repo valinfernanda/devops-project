@@ -474,6 +474,7 @@ git reset --hard origin/main      # main back to GitHub's state
 git switch feature/oops           # continue here; push it and open a PR
 ```
 (If you try to push to `main`, our ruleset rejects it anyway: `GH013`.)
+Full walkthrough with all three cases (not committed yet / keep the commit / throw it away): [git-commit-on-main.md](git-commit-on-main.md).
 
 ### P6. Undo my last commit
 - Not pushed → `git reset --soft HEAD~1` (keep changes) or `--hard` (discard).
