@@ -19,12 +19,31 @@ You'll see one or more of these messages:
 | `git push` | `GH013: Repository rule violations found for refs/heads/main` | the ruleset refused a direct push to `main` |
 | `git pull --ff-only` | `fatal: Not possible to fast-forward, aborting.` | local and GitHub `main` went different ways |
 
-What it looks like (`X` = your accidental commit, `C` = something merged on GitHub meanwhile):
+### What do "ahead", "behind" and "diverged" mean?
+
+`git status` compares your local `main` with `origin/main` (your laptop's copy of GitHub's `main`, refreshed by `git fetch`).
+`X` = a commit only on your laptop, `C` = a commit only on GitHub (for example a PR merged meanwhile).
+
+| `git status` says | Laptop `main` | GitHub `main` | Meaning | `git pull --ff-only` |
+|---|---|---|---|---|
+| `up to date with 'origin/main'` | `A ─ B` | `A ─ B` | same | nothing to do |
+| `behind 'origin/main' by 1 commit` | `A ─ B` | `A ─ B ─ C` | laptop is missing `C` | ✅ works (just moves forward) |
+| `ahead of 'origin/main' by 1 commit` | `A ─ B ─ X` | `A ─ B` | GitHub is missing `X` | nothing to pull; `X` must go through a PR |
+| `have diverged` | `A ─ B ─ X` | `A ─ B ─ C` | **both** have a commit the other doesn't | ❌ fails |
+
+**Diverged** means "split into two directions". Both histories were the same up to `B`, then each got a different commit:
 
 ```
-Laptop  main:  A ─ B ─ X
-GitHub  main:  A ─ B ─ C
+              ┌─ X    (only on your laptop)
+A ─ B ────────┤
+              └─ C    (only on GitHub)
 ```
+
+Git can't simply move forward anymore, because it would have to combine `X` and `C`. That's why `--ff-only` stops
+with an error instead of silently creating a merge commit on your `main`.
+
+> Tip: `git status` only knows what GitHub looked like at your **last** `git fetch`.
+> Run `git fetch origin` first, then `git status`, to see the real situation.
 
 ---
 
