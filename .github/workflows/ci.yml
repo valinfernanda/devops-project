@@ -6,7 +6,9 @@
 #   secrets ───────────┤           ├──> build (image → scan → push on main)
 #   dependency-scan ───┘───────────┘
 #
-# Explained step by step in docs/02-ci.md.
+#   terraform (fmt → validate → tflint → Trivy config)   ← independent, Phase 4
+#
+# Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10).
 # =============================================================================
 name: CI
 
@@ -31,6 +33,8 @@ env:
   HADOLINT_IMAGE: hadolint/hadolint:v2.15.1
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
   TRIVY_IMAGE: aquasec/trivy:0.76.2
+  TERRAFORM_IMAGE: hashicorp/terraform:1.17.2
+  TFLINT_IMAGE: ghcr.io/terraform-linters/tflint:v0.66.0
   TEST_DB_URL: postgresql+psycopg://test:test@localhost:5432/taskapi_test
 
 jobs:
@@ -82,6 +86,42 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE"
           fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/app
+
+  # ---------------------------------------------------------------------------
+  # Infrastructure as Code checks. No cloud, no cluster, no credentials needed:
+  # it only reads the .tf files (and downloads the providers to validate them).
+  terraform:
+    name: Terraform (fmt, validate, tflint, Trivy)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: terraform fmt -check (style)
+        run: docker run --rm -v "$PWD:/src" -w /src "$TERRAFORM_IMAGE" fmt -check -recursive -diff terraform
+
+      - name: terraform validate (each root module)
+        # init -backend=false  → download providers/modules only, never touch a state file
+        # -lockfile=readonly   → fail if .terraform.lock.hcl doesn't match versions.tf
+        #                        (someone bumped a version and forgot to commit the lock file)
+        # TF_DATA_DIR=/tmp/…   → keep the .terraform/ download folder inside the container
+        run: |
+          for dir in terraform/local/cluster terraform/local/platform; do
+            echo "::group::$dir"
+            docker run --rm -v "$PWD:/src" -w "/src/$dir" -e TF_DATA_DIR=/tmp/tfdata -e TF_IN_AUTOMATION=1 \
+              --entrypoint sh "$TERRAFORM_IMAGE" -c \
+              "terraform init -backend=false -input=false -lockfile=readonly && terraform validate"
+            echo "::endgroup::"
+          done
+
+      - name: tflint (best practices)
+        run: >-
+          docker run --rm -v "$PWD:/data" -w /data "$TFLINT_IMAGE"
+          --chdir=terraform --recursive --config=/data/terraform/.tflint.hcl
+
+      - name: Trivy config (IaC misconfigurations, HIGH/CRITICAL)
+        run: >-
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE"
+          config --severity HIGH,CRITICAL --exit-code 1 /src/terraform
 
   # ---------------------------------------------------------------------------
   test:

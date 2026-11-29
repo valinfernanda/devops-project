@@ -3,7 +3,8 @@
 # Run the SAME checks as the GitHub Actions CI pipeline, locally, before pushing.
 #
 # Usage (inside WSL Ubuntu, from the project root):
-#   bash scripts/ci-local.sh
+#   bash scripts/ci-local.sh              # everything (app + Terraform)
+#   bash scripts/ci-local.sh terraform    # only the Terraform checks (step 9), ~1 min
 #
 # Uses the same tool versions as .github/workflows/ci.yml. Stops at the first failure.
 # =============================================================================
@@ -13,34 +14,60 @@ cd "$(dirname "$0")/.."
 HADOLINT_IMAGE=hadolint/hadolint:v2.15.1
 GITLEAKS_IMAGE=zricethezav/gitleaks:v8.30.1
 TRIVY_IMAGE=aquasec/trivy:0.76.2
+TERRAFORM_IMAGE=hashicorp/terraform:1.17.2
+TFLINT_IMAGE=ghcr.io/terraform-linters/tflint:v0.66.0
 TRIVY="docker run --rm -v trivy-cache:/root/.cache/ -v /var/run/docker.sock:/var/run/docker.sock"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
-step "1/8 Build test image"
+terraform_checks() {
+  step "9/9 Terraform: fmt, validate, tflint, Trivy config"
+  docker run --rm -v "$PWD:/src" -w /src "$TERRAFORM_IMAGE" fmt -check -recursive -diff terraform && echo "fmt: ok"
+  for dir in terraform/local/cluster terraform/local/platform; do
+    docker run --rm -v "$PWD:/src" -w "/src/$dir" -e TF_DATA_DIR=/tmp/tfdata -e TF_IN_AUTOMATION=1 \
+      --entrypoint sh "$TERRAFORM_IMAGE" -c \
+      "terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate -no-color" \
+      | sed "s|^|$dir: |"
+  done
+  docker run --rm -v "$PWD:/data" -w /data "$TFLINT_IMAGE" \
+    --chdir=terraform --recursive --config=/data/terraform/.tflint.hcl && echo "tflint: no issues"
+  # --skip-files: a saved plan (terraform plan -out=tfplan) left in your folder is not part of the code
+  $TRIVY -v "$PWD:/src" "$TRIVY_IMAGE" config --quiet --severity HIGH,CRITICAL --exit-code 1 \
+    --skip-files '**/tfplan' /src/terraform
+}
+
+if [ "${1:-}" = "terraform" ]; then
+  terraform_checks
+  printf '\n\033[1;32mTerraform checks passed locally.\033[0m\n'
+  exit 0
+fi
+
+step "1/9 Build test image"
 docker build -q --target test -t taskapi:test app >/dev/null
 
-step "2/8 ruff check + ruff format --check"
+step "2/9 ruff check + ruff format --check"
 docker run --rm taskapi:test ruff check .
 docker run --rm taskapi:test ruff format --check .
 
-step "3/8 hadolint"
+step "3/9 hadolint"
 docker run --rm -i "$HADOLINT_IMAGE" < app/Dockerfile && echo "no findings"
 
-step "4/8 gitleaks (git history)"
+step "4/9 gitleaks (git history)"
 docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --no-banner --redact
 
-step "5/8 Trivy dependency scan"
+step "5/9 Trivy dependency scan"
 $TRIVY -v "$PWD:/src" "$TRIVY_IMAGE" fs --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/app
 
-step "6/8 Unit + integration tests (own throwaway database)"
+step "6/9 Unit + integration tests (own throwaway database)"
 docker compose run --rm tests
 docker compose rm -sf test-db >/dev/null 2>&1
 
-step "7/8 Build runtime image"
+step "7/9 Build runtime image"
 docker build -q -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
 
-step "8/8 Trivy image scan (fixable HIGH/CRITICAL)"
+step "8/9 Trivy image scan (fixable HIGH/CRITICAL)"
 $TRIVY "$TRIVY_IMAGE" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 taskapi:ci
+
+terraform_checks
 
 printf '\n\033[1;32mAll CI checks passed locally.\033[0m\n'
