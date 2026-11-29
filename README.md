@@ -21,6 +21,7 @@ we made along the way. Suggested order:
 | 4 | [docs/01-app-docker.md](docs/01-app-docker.md) | Phase 1: the app, Docker, Compose |
 | 5 | [docs/02-ci.md](docs/02-ci.md) | Phase 2: CI, security scans, branch protection, PR workflow |
 | 6 | [docs/03-kubernetes-helm.md](docs/03-kubernetes-helm.md) | Phase 3: Kubernetes by hand, 7 experiments, then a Helm chart |
+| 7 | [docs/04-terraform.md](docs/04-terraform.md) | Phase 4: the cluster and its add-ons as Terraform code (2 layers + 1 module), Terraform in CI |
 | ➕ | [docs/faq.md](docs/faq.md) | Every question asked along the way (Azure or not? what is kind? who owns the DB? …) |
 
 **How to use each guide:**
@@ -86,7 +87,7 @@ flowchart LR
 - [x] **Phase 1: Application + Docker** → [docs/01-app-docker.md](docs/01-app-docker.md) ✅
 - [x] **Phase 2: CI with GitHub Actions** → [docs/02-ci.md](docs/02-ci.md) ✅
 - [x] **Phase 3: Kubernetes + Helm** → [docs/03-kubernetes-helm.md](docs/03-kubernetes-helm.md) ✅
-- [ ] Phase 4: Terraform (cluster and add-ons as code)
+- [x] **Phase 4: Terraform (cluster and add-ons as code)** → [docs/04-terraform.md](docs/04-terraform.md) ✅
 - [ ] Phase 5: Ansible (provision VMs + install k3s)
 - [ ] Phase 6: CD / GitOps with ArgoCD
 - [ ] Phase 7: Monitoring & logging
@@ -116,6 +117,16 @@ curl http://taskapi.localhost:8090/health         # prod
 kind delete cluster --name devops-lab             # throw it all away
 ```
 
+## Quick start with Terraform (Phase 4, inside WSL Ubuntu)
+
+```bash
+terraform -chdir=terraform/local/cluster  init && terraform -chdir=terraform/local/cluster  apply   # layer 1: kind cluster
+terraform -chdir=terraform/local/platform init && terraform -chdir=terraform/local/platform apply   # layer 2: Envoy Gateway, metrics-server, namespaces, Gateway
+helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --wait  # the app (not Terraform's job)
+curl http://taskapi-dev.localhost:8090/health
+terraform -chdir=terraform/local/platform destroy && terraform -chdir=terraform/local/cluster destroy  # reverse order
+```
+
 ## Folder structure (grows each phase)
 
 ```
@@ -134,6 +145,11 @@ devops-project/
 │   ├── platform/          ← shared front door (Gateway) + namespaces (DevOps-owned)
 │   └── manifests/         ← the app as plain Kubernetes YAML, written by hand
 ├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod)
+├── terraform/
+│   ├── .tflint.hcl        ← Terraform linter rules
+│   ├── local/cluster/     ← layer 1: the kind cluster as code
+│   ├── local/platform/    ← layer 2: Envoy Gateway, metrics-server, namespaces, Gateway
+│   └── modules/k8s-platform/ ← reusable platform module (kind now, AKS in Phase 8)
 ├── app/                   ← Task API (FastAPI + PostgreSQL)
 │   ├── Dockerfile         ← production multi-stage image (311 MB, non-root)
 │   ├── taskapi/           ← application code
@@ -141,13 +157,14 @@ devops-project/
 │   └── tests/             ← unit + integration tests
 ├── scripts/
 │   ├── 00-install-tools.sh   ← installs kubectl, kind, terraform, helm, ansible, k9s
-│   ├── ci-local.sh           ← runs the CI checks locally before you push
+│   ├── ci-local.sh           ← runs the CI checks locally before you push (`terraform` = IaC checks only)
 │   └── git-playground.sh     ← safe Git sandbox: replays every handbook example
 └── docs/                  ← one detailed guide per phase
     ├── 00-setup.md
     ├── 01-app-docker.md
     ├── 02-ci.md
     ├── 03-kubernetes-helm.md
+    ├── 04-terraform.md
     ├── git-github-basics.md ← Git & GitHub from zero (+ exercises)
     ├── github-handbook.md ← real outputs, every GitHub feature, programmer + DevOps cases
     ├── glossary.md        ← every term, plain English

@@ -1,0 +1,17 @@
+# Defaults. Terraform overrides them from the module's variables (main.tf → values).
+
+# Name of the shared Gateway; app HTTPRoutes use it in parentRefs.
+gatewayName: main
+
+service:
+  # NodePort on kind (no cloud load balancer); LoadBalancer on AKS (public IP).
+  type: LoadBalancer
+  # Fixed NodePort for port 80, or null to let Kubernetes choose.
+  # kind: 30080, because the cluster maps laptop 127.0.0.1:8090 → node:30080.
+  nodePort: null
+
+# Namespaces allowed to attach HTTPRoutes: only those with this label (set by the
+# platform on app namespaces). Safer than "All".
+allowedRoutes:
+  label: gateway-access
+  value: "true"

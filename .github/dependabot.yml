@@ -20,6 +20,18 @@ updates:
     schedule:
       interval: weekly
 
+  # Terraform providers (versions.tf "= x.y.z" pins + .terraform.lock.hcl hashes), Phase 4.
+  # Only ROOT modules: the shared module uses version ranges, its callers pin exactly.
+  - package-ecosystem: terraform
+    directories:
+      - /terraform/local/cluster
+      - /terraform/local/platform
+    schedule:
+      interval: weekly
+    groups:
+      terraform-providers:
+        patterns: ["*"]
+
   # Actions in .github/workflows (updates the pinned commit SHAs + version comments)
   - package-ecosystem: github-actions
     directory: /
