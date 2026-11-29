@@ -87,7 +87,7 @@ flowchart LR
 - [x] **Phase 1: Application + Docker** → [docs/01-app-docker.md](docs/01-app-docker.md) ✅
 - [x] **Phase 2: CI with GitHub Actions** → [docs/02-ci.md](docs/02-ci.md) ✅
 - [x] **Phase 3: Kubernetes + Helm** → [docs/03-kubernetes-helm.md](docs/03-kubernetes-helm.md) ✅
-- [ ] **Phase 4: Terraform (cluster and add-ons as code)** → [docs/04-terraform.md](docs/04-terraform.md) ⏳ in progress
+- [x] **Phase 4: Terraform (cluster and add-ons as code)** → [docs/04-terraform.md](docs/04-terraform.md) ✅
 - [ ] Phase 5: Ansible (provision VMs + install k3s)
 - [ ] Phase 6: CD / GitOps with ArgoCD
 - [ ] Phase 7: Monitoring & logging

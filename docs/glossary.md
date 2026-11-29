@@ -161,6 +161,7 @@ Updated every phase.
 | **ReplicaSet** | Created by a Deployment; keeps a fixed number of pods of ONE version. One per rollout revision | P3 3.8 C |
 | **Requests / limits** | Request = CPU/RAM reserved for scheduling; limit = hard maximum | P3 3.6 |
 | **Rollout / rollback** | Rollout = replacing pods with a new version step by step; rollback (`rollout undo`) = go back to the previous one | P3 3.8 C–D |
+| **Orphan resource** | Something that exists but is in no Terraform state (e.g. after a killed `apply`); invisible to `plan`, still costs money in a cloud | P4 4.5 |
 | **OpenTofu** | Open-source fork of Terraform (since 2023); runs the same code with `tofu` instead of `terraform` | P4 4.1 |
 | **Output** (Terraform) | A value a module exposes: printed after apply, readable by another layer | P4 4.4 |
 | **Plan** (`terraform plan`) | The list of changes Terraform would make (`+` create, `~` update, `-` destroy, `-/+` replace) | P4 4.1, 4.5 |

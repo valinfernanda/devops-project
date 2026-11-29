@@ -6,7 +6,7 @@
 > happen, and the whole platform can be destroyed and rebuilt identically. It's the same workflow (and
 > partly the same code) we'll use to build AKS on Azure in Phase 8.
 
-**Status:** ⏳ in progress (28 Nov 2026)
+**Status:** ✅ done and verified locally (29 Nov 2026) · 👤 still yours: open the PR, add the new CI check to the ruleset (Step 4.10)
 
 **Legend:** ✅ done · ⏳ waiting · ⚠️ problem found · 👤 you must do this · 🧪 experiment
 
@@ -55,6 +55,9 @@ flowchart TD
     I --> J["4.10 Terraform in CI"]
     J --> K["4.11 State, deeper"]
     K --> P5(["Phase 5: Ansible"])
+
+    classDef done fill:#2e7d32,color:#fff
+    class A,B,C,D,E,F,G,H,I,J,K,P3 done
 ```
 
 ### What we end up with
@@ -708,15 +711,146 @@ terraform -chdir=terraform/local/cluster apply tfplan
 > 💡 On a real cloud you'd almost never delete: you'd write `import` blocks for the hand-made resources until
 > `plan` says "No changes". That's the standard "bring ClickOps under Terraform" job.
 
+### 🧯 Real mistake #3: we stopped `apply` halfway → an orphan cluster
+
+The first time we ran the "fix" above, we **stopped the command** (the stop button in the tool, which kills
+the process) about 10 seconds into `apply`:
+
+```
+Deleting cluster "devops-lab" ...
+Deleted nodes: ["devops-lab-worker2" "devops-lab-control-plane" "devops-lab-worker"]
+kind_cluster.this: Creating...
+kind_cluster.this: Still creating... [00m10s elapsed]
+```
+
+What was left behind:
+
+```bash
+kind get clusters                                      # devops-lab           ← the cluster exists…
+terraform -chdir=terraform/local/cluster state list    # (nothing)            ← …but Terraform doesn't know it
+ls terraform/local/cluster/.terraform.tfstate.lock.info   # a lock file was left behind
+kubectl config get-contexts                            # (no context written either)
+```
+
+kind had created the 3 node containers, but Terraform writes a resource into the state **only when its
+creation finishes**. Killed before that = an **orphan**: it exists, nobody tracks it, and the next `apply`
+fails with "already exists" (real error #1 again).
+
+The lock file looked scary, but the next `plan` ran normally, and unlocking said there was nothing to unlock:
+
+```bash
+cat terraform/local/cluster/.terraform.tfstate.lock.info
+```
+```
+{"ID":"433ebd07-5cea-b56c-2171-02007cf43e67","Operation":"OperationTypePlan","Info":"","Who":"valin@DESKTOP-VMJSNLD","Version":"1.17.2","Created":"2026-11-29T18:04:24.797966088Z","Path":"terraform.tfstate"}
+```
+```bash
+terraform -chdir=terraform/local/cluster force-unlock -force 433ebd07-5cea-b56c-2171-02007cf43e67
+```
+```
+Failed to unlock state: LocalState not locked
+```
+The **local** backend locks with an operating-system file lock, which disappears when the process dies; the
+`.lock.info` file is only a leftover note. A **remote** backend (Azure Storage, Phase 8) uses a lease that
+does **not** go away by itself: there you'd really need `terraform force-unlock <ID>` (only when you're sure
+nobody else is running `apply`!).
+
+**Fix here:** delete the orphan, apply again: `kind delete cluster --name devops-lab`, then `plan` + `apply`.
+
+| Risk of killing Terraform mid-apply | On the laptop | On a real cloud |
+|---|---|---|
+| Orphan resources | a kind cluster, deleted in 2 s | VMs/clusters that **keep costing money** and aren't in any state |
+| Name clash on the next apply | "already exists" | same; fix with `import` or delete by hand |
+| Stuck lock | none (OS lock) | lease stays → `force-unlock` |
+| Damaged state (killed while writing it) | rare | rare; `terraform.tfstate.backup` / blob versioning |
+
+> 💡 **Rule:** to stop Terraform, press **Ctrl+C once** in its terminal. Terraform then finishes the
+> operations already in progress, **saves the state**, and exits cleanly. Never press it twice, never close
+> the terminal or kill the process.
+
 ### 📤 Output: `apply`
 
-<!-- PENDING:cluster-apply -->
-⏳ *Recorded after the apply run.*
+```
+kind_cluster.this: Creating...
+kind_cluster.this: Still creating... [00m10s elapsed]
+kind_cluster.this: Still creating... [00m20s elapsed]
+kind_cluster.this: Still creating... [00m30s elapsed]
+kind_cluster.this: Still creating... [00m40s elapsed]
+kind_cluster.this: Still creating... [00m50s elapsed]
+kind_cluster.this: Creation complete after 52s [id=devops-lab-]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+client_certificate = <sensitive>
+client_key = <sensitive>
+cluster_ca_certificate = <sensitive>
+cluster_name = "devops-lab"
+endpoint = "https://127.0.0.1:44497"
+gateway_node_port = 30080
+gateway_url_hint = "http://<hostname>.localhost:8090"
+kubectl_context = "kind-devops-lab"
+
+real    0m53.244s
+```
+
+- `[id=devops-lab-]`: the ID the provider stores in the state for this cluster. Each provider chooses its own ID
+  format; for Azure resources it's the long `/subscriptions/…/resourceGroups/…` path.
+- `endpoint = "https://127.0.0.1:44497"`: kind publishes the API server on a **random** local port; with a
+  kubeconfig you never had to know it. Layer 2 reads it from this output.
 
 ### ✅ Verify
 
-<!-- PENDING:cluster-verify -->
-⏳ *Recorded after the apply run.*
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+terraform -chdir=terraform/local/cluster state list
+terraform -chdir=terraform/local/cluster plan
+```
+```
+kind-devops-lab
+NAME                       STATUS   ROLES           AGE   VERSION   INTERNAL-IP   ...   CONTAINER-RUNTIME
+devops-lab-control-plane   Ready    control-plane   57s   v1.37.0   172.18.0.4    ...   containerd://2.3.4
+devops-lab-worker          Ready    <none>          40s   v1.37.0   172.18.0.2    ...   containerd://2.3.4
+devops-lab-worker2         Ready    <none>          40s   v1.37.0   172.18.0.3    ...   containerd://2.3.4
+kind_cluster.this
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+```
+
+The **"No changes"** after an apply is the proof that code, state and reality agree. Make it a habit: apply,
+then plan once more.
+
+The provider also **merged** the new context into `~/.kube/config` (like `kind create cluster` does), so
+`kubectl` works right away.
+
+### 🧯 Real surprise: a kubeconfig file appeared in the repo folder
+After the apply, `git status` showed a new file:
+
+```
+?? terraform/local/cluster/devops-lab-config
+```
+The kind provider writes a kubeconfig named **`<cluster name>-config`** in the folder Terraform runs in. It
+contains the **admin private key** (base64-encoded). `.gitignore` had `kubeconfig*`, which doesn't match this
+name, so `git add .` would have committed it. Fixed in [`.gitignore`](../.gitignore):
+
+```gitignore
+# the kind Terraform provider writes "<cluster name>-config" (admin key inside!) where terraform runs
+terraform/**/*-config
+```
+```bash
+git check-ignore -v terraform/local/cluster/devops-lab-config
+```
+```
+.gitignore:15:terraform/**/*-config	terraform/local/cluster/devops-lab-config
+```
+**Lesson:** after the first apply of a new provider, always run `git status` and look at every new file
+before committing. (gitleaks in CI would have caught the key, but only **after** it was pushed: too late,
+since a pushed secret must be considered leaked.)
 
 ### 🧯 If you get stuck
 
@@ -1044,20 +1178,230 @@ Success! The configuration is valid.
   If they couldn't both be true, `init` would fail here.
 - `terraform.io/builtin/terraform`: the built-in provider that offers `terraform_remote_state`.
 
-### 📤 Output: `plan` + `apply`
-
-<!-- PENDING:platform-apply -->
-⏳ *Recorded after the apply run.*
-
 ### 🧯 Real error: the CRD trap (why the gateway is a Helm chart)
 
-<!-- PENDING:crd-trap -->
-⏳ *Recorded after the apply run.*
+Before the real apply, on the fresh cluster, we tried the "obvious" way once: the GatewayClass as a
+`kubernetes_manifest` resource (the Kubernetes provider's "any YAML object" resource), in a temporary file:
+
+```hcl
+resource "kubernetes_manifest" "gatewayclass_test" {
+  manifest = {
+    apiVersion = "gateway.networking.k8s.io/v1"
+    kind       = "GatewayClass"
+    metadata   = { name = "envoy-test" }
+    spec       = { controllerName = "gateway.envoyproxy.io/gatewayclass-controller" }
+  }
+  depends_on = [helm_release.envoy_gateway]
+}
+```
+`terraform plan`:
+```
+Error: API did not recognize GroupVersionKind from manifest (CRD may not be installed)
+
+  with module.platform.kubernetes_manifest.gatewayclass_test,
+  on ../../modules/k8s-platform/zz_crd_trap_test.tf line 3, in resource "kubernetes_manifest" "gatewayclass_test":
+   3: resource "kubernetes_manifest" "gatewayclass_test" {
+
+no matches for kind "GatewayClass" in group "gateway.networking.k8s.io"
+```
+
+Even with `depends_on`! `kubernetes_manifest` asks the cluster for the object's **schema during `plan`**, and
+the `GatewayClass` type only exists after Envoy Gateway's chart installed its **CRDs** (at apply time). On a fresh
+cluster the very first plan can never succeed. The usual workarounds are worse (two applies with `-target`, or a
+third layer just for CRDs). A `helm_release` only contacts the cluster **at apply time**, after Envoy Gateway is
+installed: that's why our module puts the 3 objects in a tiny local chart. We deleted the test file.
+
+> 💡 This trap hits everyone who installs an operator (cert-manager, ArgoCD, Prometheus…) and its custom
+> objects with Terraform. Now you know the error message and the reason.
+
+### 📤 Output: `plan` (shortened: Helm's ~30 default settings per release removed)
+
+```
+data.terraform_remote_state.cluster: Reading...
+data.terraform_remote_state.cluster: Read complete after 0s
+
+Terraform will perform the following actions:
+
+  # module.platform.helm_release.envoy_gateway will be created
+  + resource "helm_release" "envoy_gateway" {
+      + atomic                     = true
+      + chart                      = "gateway-helm"
+      + create_namespace           = true
+      + name                       = "eg"
+      + namespace                  = "envoy-gateway-system"
+      + repository                 = "oci://docker.io/envoyproxy"
+      + timeout                    = 600
+      + version                    = "v1.10.0"
+      + wait                       = true
+      ...
+    }
+
+  # module.platform.helm_release.gateway will be created
+  + resource "helm_release" "gateway" {
+      + chart                      = "../../modules/k8s-platform/charts/platform-gateway"
+      + name                       = "platform-gateway"
+      + namespace                  = "envoy-gateway-system"
+      + values                     = [
+          + <<-EOT
+                "gatewayName": "main"
+                "service":
+                  "nodePort": 30080
+                  "type": "NodePort"
+            EOT,
+        ]
+      + version                    = "0.1.0"
+      ...
+    }
+
+  # module.platform.helm_release.metrics_server[0] will be created
+  + resource "helm_release" "metrics_server" {
+      + chart                      = "metrics-server"
+      + namespace                  = "kube-system"
+      + repository                 = "https://kubernetes-sigs.github.io/metrics-server/"
+      + values                     = [
+          + <<-EOT
+                "args":
+                - "--kubelet-insecure-tls"
+            EOT,
+        ]
+      + version                    = "3.14.0"
+      ...
+    }
+
+  # module.platform.kubernetes_namespace_v1.app["taskapi-dev"] will be created
+  + resource "kubernetes_namespace_v1" "app" {
+      + metadata {
+          + labels           = {
+              + "app.kubernetes.io/managed-by"       = "terraform"
+              + "gateway-access"                     = "true"
+              + "pod-security.kubernetes.io/enforce" = "restricted"
+              + "pod-security.kubernetes.io/warn"    = "restricted"
+            }
+          + name             = "taskapi-dev"
+          ...
+        }
+    }
+
+  # module.platform.kubernetes_namespace_v1.app["taskapi-prod"] will be created
+  ...
+
+Plan: 5 to add, 0 to change, 0 to destroy.
+```
+
+What to check in this plan, as a reviewer:
+- `data.terraform_remote_state.cluster: Read complete`: layer 2 found layer 1's state.
+- The `values` blocks: **exactly** the YAML each chart receives. `nodePort: 30080` came from layer 1's output,
+  `--kubelet-insecure-tls` from `metrics_server_insecure_tls = true`.
+- Addresses `module.platform.…`, `metrics_server[0]` (`count`), `app["taskapi-dev"]` (`for_each`).
+- `5 to add, 0 to change, 0 to destroy`.
+
+### 📤 Output: `apply`
+
+```
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Creating...
+module.platform.kubernetes_namespace_v1.app["taskapi-prod"]: Creating...
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Creation complete after 0s [id=taskapi-dev]
+module.platform.kubernetes_namespace_v1.app["taskapi-prod"]: Creation complete after 0s [id=taskapi-prod]
+module.platform.helm_release.metrics_server[0]: Creating...
+module.platform.helm_release.envoy_gateway: Creating...
+module.platform.helm_release.metrics_server[0]: Still creating... [00m10s elapsed]
+module.platform.helm_release.envoy_gateway: Still creating... [00m10s elapsed]
+...
+module.platform.helm_release.metrics_server[0]: Creation complete after 38s [id=metrics-server]
+module.platform.helm_release.envoy_gateway: Creation complete after 42s [id=eg]
+module.platform.helm_release.gateway: Creating...
+module.platform.helm_release.gateway: Creation complete after 1s [id=platform-gateway]
+
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+app_namespaces = tolist([
+  "taskapi-dev",
+  "taskapi-prod",
+])
+kubectl_context = "kind-devops-lab"
+next_steps = <<EOT
+kubectl config use-context kind-devops-lab
+helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --wait
+curl http://taskapi-dev.localhost:8090/health
+
+EOT
+releases = {
+  "eg" = "v1.10.0"
+  "metrics-server" = "3.14.0"
+  "platform-gateway" = "0.1.0"
+}
+
+real    0m55.090s
+```
+
+📚 **Watch the order**: the namespaces, metrics-server and Envoy Gateway started **at the same time** (nothing links
+them; Terraform runs up to 10 operations in parallel). `helm_release.gateway` started only after
+`envoy_gateway` was complete: that's the dependency graph from Step 4.6 at work. The script in Phase 3 did all
+of it one by one.
+
+```mermaid
+flowchart LR
+    rs["data.terraform_remote_state.cluster"] --> ns1["namespace taskapi-dev"] & ns2["namespace taskapi-prod"] & ms["helm metrics-server"] & eg["helm eg (Envoy Gateway + CRDs)"]
+    eg --> gw["helm platform-gateway<br/>(needs the CRDs)"]
+```
 
 ### ✅ Verify
 
-<!-- PENDING:platform-verify -->
-⏳ *Recorded after the apply run.*
+```bash
+helm list -A
+kubectl get ns taskapi-dev taskapi-prod --show-labels
+kubectl -n envoy-gateway-system wait --for=condition=Programmed gateway/main --timeout=180s
+kubectl get gatewayclass,gateway -A
+kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=main
+kubectl top nodes
+curl -s -o /dev/null -w '%{http_code}\n' http://taskapi-dev.localhost:8090/health
+terraform -chdir=terraform/local/platform plan
+```
+```
+NAME              NAMESPACE             REVISION  STATUS    CHART                   APP VERSION
+eg                envoy-gateway-system  1         deployed  gateway-helm-v1.10.0    v1.10.0
+metrics-server    kube-system           1         deployed  metrics-server-3.14.0   0.9.0
+platform-gateway  envoy-gateway-system  1         deployed  platform-gateway-0.1.0  v1.10.0
+
+NAME           STATUS   AGE   LABELS
+taskapi-dev    Active   65s   app.kubernetes.io/managed-by=terraform,gateway-access=true,kubernetes.io/metadata.name=taskapi-dev,pod-security.kubernetes.io/enforce=restricted,pod-security.kubernetes.io/warn=restricted
+taskapi-prod   Active   65s   app.kubernetes.io/managed-by=terraform,gateway-access=true,...
+
+gateway.gateway.networking.k8s.io/main condition met
+
+NAME                                           CONTROLLER                                      ACCEPTED   AGE
+gatewayclass.gateway.networking.k8s.io/envoy   gateway.envoyproxy.io/gatewayclass-controller   True       23s
+
+NAMESPACE              NAME                                     CLASS   ADDRESS      PROGRAMMED   AGE
+envoy-gateway-system   gateway.gateway.networking.k8s.io/main   envoy   172.18.0.4   True         23s
+
+NAME                                       TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
+envoy-envoy-gateway-system-main-b3b376e9   NodePort   10.96.211.58   <none>        80:30080/TCP   22s
+
+NAME                       CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)
+devops-lab-control-plane   759m         6%       864Mi           5%
+devops-lab-worker          364m         3%       198Mi           1%
+devops-lab-worker2         112m         0%       167Mi           1%
+
+404
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+```
+
+| Line | Proves |
+|---|---|
+| 3 releases `deployed` | Helm agrees with Terraform: the releases are real Helm releases (`helm history` works on them too) |
+| namespace labels | security labels + `managed-by=terraform` |
+| `Programmed True`, `80:30080/TCP` | the front door works on the NodePort the kind port mapping expects |
+| `kubectl top nodes` | metrics-server works (with the kind-only flag) |
+| **`404`** | ✅ Envoy answers on `localhost:8090`. 404 = "no route for this hostname" because no app is deployed yet. (No answer at all would mean the door is broken.) |
+| `no differences` | code = state = reality |
+
+> 📝 `helm_release` with `wait = true` waits for the **pods**, not for the Gateway's `Programmed` condition (Helm
+> doesn't understand Gateway conditions). That's why we check it with `kubectl wait`. It took a few seconds.
 
 ---
 
@@ -1079,10 +1423,80 @@ curl -s http://taskapi.localhost:8090/health
 
 No `--create-namespace`: the namespaces exist already, made by Terraform **with** their security labels.
 
+### 🧯 Real mistake #4: we stopped `helm --wait` halfway → `another operation is in progress`
+
+The first deploy was also stopped by hand while Helm was waiting for the migration hook. The pods were fine,
+but Helm's own record of the release stayed in the middle of the install:
+
+```bash
+helm list -A
+```
+```
+NAME     NAMESPACE    REVISION  STATUS           CHART          APP VERSION
+taskapi  taskapi-dev  1         pending-install  taskapi-0.1.0  sha-2273a31
+```
+Running the same command again:
+```
+Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress
+```
+Helm stores each revision in a Secret inside the namespace, with its status. `pending-install` tells every other
+Helm command "someone is installing right now, keep out" (it's Helm's lock). A killed Helm never clears it.
+
+| Stuck status | Fix |
+|---|---|
+| `pending-upgrade` / `pending-rollback` (revision 2+) | `helm rollback taskapi <last good revision> -n …` |
+| `pending-install` (revision 1: nothing to roll back to) | `helm uninstall taskapi -n …`, then install again |
+
+Uninstalling a database release sounds dangerous, but this chart was built for it in Phase 3:
+
+```
+$ helm uninstall taskapi -n taskapi-dev --wait
+These resources were kept due to the resource policy:
+[Secret] taskapi-db
+
+release "taskapi" uninstalled
+$ kubectl -n taskapi-dev get secret,pvc
+NAME                TYPE     DATA   AGE
+secret/taskapi-db   Opaque   1      2m56s
+
+NAME                                            STATUS   VOLUME                                     CAPACITY   ...
+persistentvolumeclaim/data-taskapi-postgres-0   Bound    pvc-0aa5736f-5075-45ef-80a8-b0a03dab467a   1Gi        ...
+```
+The password Secret stays (`helm.sh/resource-policy: keep`, Step 3.9) and so does the database disk (Helm never
+deletes the PVCs a StatefulSet creates). The reinstall finds the same password and the same data.
+
+> 💡 Same rule as Terraform: stop Helm with **one Ctrl+C**, or not at all. And for a real stuck release, first
+> check nobody else is deploying (`helm history`), *then* rollback/uninstall.
+
 ### 📤 Output
 
-<!-- PENDING:app -->
-⏳ *Recorded after the apply run.*
+```
+$ helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --wait --timeout 5m
+STATUS: deployed
+REVISION: 1
+real    0m14.382s
+$ helm upgrade --install taskapi helm/taskapi -n taskapi-prod -f helm/taskapi/values-prod.yaml --wait --timeout 6m
+STATUS: deployed
+REVISION: 1
+real    0m30.139s
+
+$ curl -s http://taskapi-dev.localhost:8090/health
+{"status":"ok","version":"sha-2273a31"}
+$ curl -s http://taskapi.localhost:8090/health
+{"status":"ok","version":"sha-2273a31"}
+$ curl -s -X POST http://taskapi.localhost:8090/tasks -H 'content-type: application/json' -d '{"title":"Learn Terraform"}'
+{"id":1,"title":"Learn Terraform","done":false,"created_at":"2026-11-29T18:13:38.879860Z"}
+
+$ kubectl -n taskapi-prod get pods -o wide
+NAME                       READY   STATUS      RESTARTS   AGE   IP            NODE
+taskapi-6944d4cb94-brjtl   1/1     Running     0          29s   10.244.2.10   devops-lab-worker2
+taskapi-6944d4cb94-x69jh   1/1     Running     0          29s   10.244.2.9    devops-lab-worker2
+taskapi-6944d4cb94-z2qq6   1/1     Running     0          29s   10.244.1.7    devops-lab-worker
+taskapi-migrate-cltpq      0/1     Completed   0          7s    10.244.2.11   devops-lab-worker2
+taskapi-postgres-0         1/1     Running     0          29s   10.244.1.8    devops-lab-worker
+```
+The 404 from Step 4.7 became `200 {"status":"ok"}`: the app's HTTPRoute attached to the Terraform-made Gateway,
+in the Terraform-made namespace. Prod has 3 pods (HPA `minReplicas: 3`), spread over both workers.
 
 ### 📚 Programmer vs DevOps: what changed for the app team?
 Nothing. Same chart, same values, same URLs. The app team doesn't need to know the namespace and the gateway
@@ -1093,13 +1507,303 @@ Gateway called `main` in `envoy-gateway-system`) while everything under it can b
 
 ## Step 4.9: 🧪 Experiments: break things on purpose
 
-<!-- PENDING:experiments -->
-⏳ *Recorded after the apply run.* Planned:
+### 🎯 Objective
+See with your own eyes the four things Terraform is for: **catching hand changes**, **warning before
+destruction**, **adopting existing things**, and **rebuilding from nothing**.
 
-- **A. Drift:** change a namespace label with `kubectl`, see `plan` detect it, `apply` put it back.
-- **B. Replace:** `-var worker_count=3` → plan says `-/+ must be replaced` (kind can't change a running cluster).
-- **C. Import:** create a namespace by hand, adopt it with an `import` block.
-- **D. Destroy & rebuild:** both layers, in the right order, timed.
+| # | Experiment | Question it answers |
+|---|---|---|
+| A | Drift | "Someone changed it with kubectl. Does Terraform notice? Can it fix it?" |
+| B | Replace | "What does a *dangerous* plan look like?" |
+| C | Import | "Something exists already. How do I bring it under Terraform?" |
+| D | Destroy & rebuild | "Can I really throw everything away and get it back?" |
+
+### Experiment A: drift (a hand change breaks the app, Terraform repairs it)
+
+A colleague "cleans up" a label with kubectl, not knowing what it does:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://taskapi-dev.localhost:8090/health   # before
+kubectl label namespace taskapi-dev gateway-access-                                 # "label-" = REMOVE the label
+curl -s -o /dev/null -w '%{http_code}\n' http://taskapi-dev.localhost:8090/health   # after
+kubectl -n taskapi-dev get httproute taskapi \
+  -o jsonpath='{range .status.parents[*].conditions[*]}{.type}={.status} ({.reason}){"\n"}{end}'
+```
+```
+200
+namespace/taskapi-dev unlabeled
+404
+Accepted=False (NotAllowedByListeners)
+ResolvedRefs=True (ResolvedRefs)
+```
+The dev app is **offline**: the Gateway only accepts routes from namespaces labelled `gateway-access=true`
+(Step 3.7), so the route is now refused (`NotAllowedByListeners`). Nothing crashed, no pod restarted, no error
+anywhere: the kind of incident that takes an hour to find by hand. Terraform finds it in seconds:
+
+```bash
+terraform -chdir=terraform/local/platform plan -out=tfplan
+```
+```
+  # module.platform.kubernetes_namespace_v1.app["taskapi-dev"] will be updated in-place
+  ~ resource "kubernetes_namespace_v1" "app" {
+        id                               = "taskapi-dev"
+        # (1 unchanged attribute hidden)
+
+      ~ metadata {
+          ~ generation       = 0 -> (known after apply)
+          ~ labels           = {
+              + "gateway-access"                     = "true"
+                # (3 unchanged elements hidden)
+            }
+            name             = "taskapi-dev"
+          ~ resource_version = "2285" -> (known after apply)
+            # (1 unchanged attribute hidden)
+        }
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+```bash
+terraform -chdir=terraform/local/platform apply tfplan
+curl -s -o /dev/null -w '%{http_code}\n' http://taskapi-dev.localhost:8090/health
+```
+```
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Modifying... [id=taskapi-dev]
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Modifications complete after 0s [id=taskapi-dev]
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+200
+```
+
+- `~ update in-place` + `+ "gateway-access" = "true"`: exactly the one missing label, nothing else.
+- **Drift** = reality ≠ code. Terraform only sees it when someone runs `plan`. Teams therefore run a scheduled
+  `terraform plan` (e.g. nightly in CI) that alerts when it's not "No changes". ArgoCD (Phase 6) does the same
+  for apps, continuously.
+- The lesson for the colleague: in a Terraform-managed system, **change the code, not the cluster**. The
+  `managed-by=terraform` label was the warning sign.
+
+### Experiment B: a plan that would destroy the cluster
+
+"Just add one more worker":
+
+```bash
+terraform -chdir=terraform/local/cluster plan -var worker_count=3
+```
+```
+-/+ destroy and then create replacement
+...
+  # kind_cluster.this must be replaced
+-/+ resource "kind_cluster" "this" {
+          ~ node { # forces replacement
+                # (2 unchanged attributes hidden)
+                # (1 unchanged block hidden)
+          ~ node { # forces replacement
+          ~ node { # forces replacement
+          + node { # forces replacement
+              + image = "kindest/node:v1.37.0@sha256:a1ed56cf…" # forces replacement
+              + role  = "worker" # forces replacement
+Plan: 1 to add, 0 to change, 1 to destroy.
+```
+(shortened.) We did **not** apply it. Read it like a reviewer:
+- `must be replaced` / `-/+` / `# forces replacement` = this change can't be made in place.
+- `1 to add, 0 to change, 1 to destroy` = **the whole cluster, with every pod and database disk in it, is deleted**
+  and a new empty one is created. Layer 2's state would then describe things that no longer exist.
+- On kind that's 2 minutes of rebuilding. On AKS, the same pattern (e.g. changing a node pool's VM size in some
+  setups) means downtime. **This is the #1 reason to always read the plan**, and why CI shows plans in PRs.
+
+> 🛡️ For things that must never be replaced by accident, Terraform has
+> `lifecycle { prevent_destroy = true }`: any plan that would destroy the resource fails with an error. We don't
+> use it on a lab cluster we rebuild daily; Phase 8 will use it on the Azure database and the state storage.
+
+### Experiment C: import (adopt a namespace made by hand)
+
+Someone created `taskapi-staging` by hand. We want Terraform to own it, with the standard labels.
+
+```bash
+kubectl create namespace taskapi-staging
+terraform -chdir=terraform/local/platform plan \
+  -var='app_namespaces=["taskapi-dev","taskapi-prod","taskapi-staging"]' -out=tfplan
+terraform -chdir=terraform/local/platform apply tfplan
+```
+```
+namespace/taskapi-staging created
+  # module.platform.kubernetes_namespace_v1.app["taskapi-staging"] will be created
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+module.platform.kubernetes_namespace_v1.app["taskapi-staging"]: Creating...
+Error: Error creating namespace
+  with module.platform.kubernetes_namespace_v1.app["taskapi-staging"],
+  on ../../modules/k8s-platform/main.tf line 70, in resource "kubernetes_namespace_v1" "app":
+  70: resource "kubernetes_namespace_v1" "app" {
+namespaces "taskapi-staging" already exists
+```
+Same lesson as real error #1, but this resource type **supports import**. Since Terraform 1.5 you import with
+an **`import` block** in the code (reviewable in a PR, previewed by `plan`), instead of the old one-shot
+`terraform import` command. We added a temporary file `terraform/local/platform/import.tf`:
+
+```hcl
+import {
+  to = module.platform.kubernetes_namespace_v1.app["taskapi-staging"]   # the address in OUR code
+  id = "taskapi-staging"                                                 # the real object's ID (for a namespace: its name)
+}
+```
+```
+  # module.platform.kubernetes_namespace_v1.app["taskapi-staging"] will be updated in-place
+  # (imported from "taskapi-staging")
+  ~ resource "kubernetes_namespace_v1" "app" {
+        id                               = "taskapi-staging"
+      ~ metadata {
+          + labels           = {
+              + "app.kubernetes.io/managed-by"       = "terraform"
+              + "gateway-access"                     = "true"
+              + "pod-security.kubernetes.io/enforce" = "restricted"
+              + "pod-security.kubernetes.io/warn"    = "restricted"
+            }
+            name             = "taskapi-staging"
+            uid              = "f048a355-ea65-4bb8-a89d-aa276584fa1f"
+        }
+    }
+
+Plan: 1 to import, 0 to add, 1 to change, 0 to destroy.
+
+module.platform.kubernetes_namespace_v1.app["taskapi-staging"]: Importing... [id=taskapi-staging]
+module.platform.kubernetes_namespace_v1.app["taskapi-staging"]: Import complete [id=taskapi-staging]
+module.platform.kubernetes_namespace_v1.app["taskapi-staging"]: Modifying... [id=taskapi-staging]
+module.platform.kubernetes_namespace_v1.app["taskapi-staging"]: Modifications complete after 0s [id=taskapi-staging]
+Apply complete! Resources: 1 imported, 0 added, 1 changed, 0 destroyed.
+```
+- `1 to import`: the **same** namespace (same `uid`) is adopted, not recreated. Nothing running in it would notice.
+- `1 to change`: then it's brought in line with the code (the standard labels).
+- After a successful import the `import` block can be deleted; the resource stays in the state.
+
+Cleanup (back to 2 namespaces): we deleted `import.tf` and planned **without** the `-var`:
+```
+  # module.platform.kubernetes_namespace_v1.app["taskapi-staging"] will be destroyed
+  # (because key ["taskapi-staging"] is not in for_each map)
+Plan: 0 to add, 0 to change, 1 to destroy.
+...
+Destruction complete after 7s
+```
+`(because key … is not in for_each map)`: Terraform even tells you **why**. This is also the danger of
+`-var` on the command line: forget it once and the plan wants to delete things. In a real repo the list lives in
+a committed file, never only on someone's command line.
+
+### Experiment D: destroy everything, rebuild from nothing
+
+```bash
+terraform -chdir=terraform/local/platform destroy -auto-approve   # layer 2 FIRST
+terraform -chdir=terraform/local/cluster  destroy -auto-approve   # then layer 1
+```
+(`-auto-approve` = don't ask "yes?"; fine in a lab, never on shared infrastructure.)
+
+```
+Terraform will perform the following actions:
+  # module.platform.helm_release.envoy_gateway will be destroyed
+  # module.platform.helm_release.gateway will be destroyed
+  # module.platform.helm_release.metrics_server[0] will be destroyed
+  # module.platform.kubernetes_namespace_v1.app["taskapi-dev"] will be destroyed
+  # module.platform.kubernetes_namespace_v1.app["taskapi-prod"] will be destroyed
+Plan: 0 to add, 0 to change, 5 to destroy.
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Destroying... [id=taskapi-dev]
+module.platform.kubernetes_namespace_v1.app["taskapi-prod"]: Destroying... [id=taskapi-prod]
+module.platform.helm_release.gateway: Destroying... [id=platform-gateway]
+module.platform.helm_release.metrics_server[0]: Destroying... [id=metrics-server]
+module.platform.helm_release.gateway: Destruction complete after 1s
+module.platform.helm_release.envoy_gateway: Destroying... [id=eg]
+module.platform.helm_release.metrics_server[0]: Destruction complete after 1s
+module.platform.helm_release.envoy_gateway: Destruction complete after 0s
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Still destroying... [id=taskapi-dev, 00m10s elapsed]
+...
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]: Destruction complete after 23s
+module.platform.kubernetes_namespace_v1.app["taskapi-prod"]: Destruction complete after 23s
+Destroy complete! Resources: 5 destroyed.
+[platform destroy: 47s]
+
+  # kind_cluster.this will be destroyed
+Plan: 0 to add, 0 to change, 1 to destroy.
+kind_cluster.this: Destroying... [id=devops-lab-]
+Destroy complete! Resources: 1 destroyed.
+[cluster destroy: 10s]
+
+$ kind get clusters
+No kind clusters found.
+```
+
+- **Reverse order**: `helm_release.gateway` was destroyed **before** `envoy_gateway` (it depends on it), the mirror
+  of the create order.
+- The namespaces took 23 s: deleting a namespace deletes **everything inside** first, including the app's Helm
+  releases (pods, the database, its disk). Terraform didn't know about the app, yet it's gone: destroying the
+  platform destroys what runs on it.
+- **Why layer 2 first?** If you destroy the cluster first, layer 2's state still lists 5 things inside a cluster
+  that no longer exists; its next `plan`/`destroy` fails trying to reach a dead API server, and you're left
+  cleaning the state by hand (`terraform state rm`).
+
+Rebuild, timed:
+```bash
+terraform -chdir=terraform/local/cluster  apply -auto-approve
+terraform -chdir=terraform/local/platform apply -auto-approve
+helm upgrade --install taskapi helm/taskapi -n taskapi-dev  -f helm/taskapi/values-dev.yaml  --wait --timeout 5m
+helm upgrade --install taskapi helm/taskapi -n taskapi-prod -f helm/taskapi/values-prod.yaml --wait --timeout 6m
+```
+```
+kind_cluster.this: Creation complete after 56s [id=devops-lab-]
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+[cluster apply: 59s]
+...
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+[platform apply: 59s]
+```
+**The platform was back in 2 minutes**, identical. Then the app, and a new surprise.
+
+#### 🧯 Real surprise: the laptop went to sleep → `DeadlineExceeded`
+The dev install returned, more than 2 hours later:
+```
+Error: failed post-install: resource Job/taskapi-dev/taskapi-migrate not ready. status: Failed, message: Job Failed. failed: 1/1
+```
+Investigation:
+```bash
+date                                                     # Sun Nov 29 21:33:03 CET 2026   ← we started at ~19:17!
+kubectl -n taskapi-dev get job taskapi-migrate \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}'
+```
+```
+FailureTarget=True DeadlineExceeded: Job was active longer than specified deadline
+Failed=True DeadlineExceeded: Job was active longer than specified deadline
+```
+The laptop **slept for 2 hours** while the brand-new cluster was still downloading `postgres:17-alpine` (a new
+cluster has an empty image cache: every image is downloaded again). The migration Job has
+`activeDeadlineSeconds: 300` (Step 3.9: a migration that runs > 5 min is stuck). Kubernetes counts **wall-clock
+time**, sleep included → the Job was failed as "too slow" the moment the laptop woke up.
+
+Fix: nothing to repair in the code. Re-run the same command; the `pre-upgrade` hook creates a fresh Job:
+```
+$ helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --wait --timeout 5m
+STATUS: deployed
+REVISION: 2
+$ helm history taskapi -n taskapi-dev
+REVISION  STATUS      DESCRIPTION
+1         superseded  Release "taskapi" failed: failed post-install: resource Job/taskapi-dev/taskapi-migrate not ready. ...
+2         deployed    Upgrade complete
+$ curl -s -X POST http://taskapi-dev.localhost:8090/tasks -H 'content-type: application/json' -d '{"title":"dev works"}'
+{"id":1,"title":"dev works","done":false,"created_at":"2026-11-29T20:35:26.415044Z"}
+$ terraform -chdir=terraform/local/cluster plan  | grep 'No changes'
+No changes. Your infrastructure matches the configuration.
+$ terraform -chdir=terraform/local/platform plan | grep 'No changes'
+No changes. Your infrastructure matches the configuration.
+```
+> 💡 Long Terraform/Helm runs on a laptop: plug it in and stop it from sleeping, or expect timeouts.
+
+And one more check after the rebuild: `curl -s http://taskapi.localhost:8090/tasks` returned `[]`. The
+"Learn Terraform" task we created on prod in Step 4.8 is **gone**: destroying the cluster destroyed the database
+disk with it. The platform is rebuilt from code; **data is not code**. On Azure (Phase 8) the database lives
+*outside* the cluster (managed PostgreSQL, with backups) exactly so it survives this.
+
+### What these experiments teach
+| Experiment | Lesson |
+|---|---|
+| A Drift | Hand changes break things silently; `plan` finds them; **fix the code, not the cluster** |
+| B Replace | Always read `Plan: … to destroy` and `# forces replacement` before applying |
+| C Import | Existing things are adopted with `import` blocks, previewed by `plan` |
+| D Destroy/rebuild | The platform is cattle: 2 minutes from nothing. Data isn't: keep it outside what you destroy |
 
 ---
 
@@ -1258,6 +1962,45 @@ store (Windows Credential Manager), probably from an old `docker login ghcr.io`.
 👤 **Fix (once):** `docker logout ghcr.io` in Ubuntu. Public images then pull anonymously. Log in again
 (with a fresh token) only when you need to push.
 
+### 🧯 Real surprise #3: the full `ci-local.sh` failed at gitleaks, and not because of Phase 4
+Running the **whole** local pipeline (`bash scripts/ci-local.sh`) before committing:
+
+```
+==> 4/9 gitleaks (git history)
+INF 39 commits scanned.
+WRN leaks found: 1
+```
+With `--verbose` (output redacted by gitleaks itself):
+```
+RuleID:      generic-api-key
+File:        docs/01-app-docker.md
+Line:        862
+Commit:      b7991c1e4c2e108cf771d7903cb9a409f61c116a
+```
+Which branch is that commit on?
+```bash
+git branch -a --contains b7991c1
+git merge-base --is-ancestor b7991c1 feat/phase4-terraform && echo yes || echo no
+```
+```
+  phase-3-kubernetes
+no
+```
+Only on an **old local branch** (`phase-3-kubernetes`, already squash-merged as PR #8 and never on GitHub with
+that commit). `gitleaks git` scans **every local branch** (39 commits); CI only has what's on GitHub. Our branch
+alone is clean:
+```bash
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --no-banner --redact --log-opts="feat/phase4-terraform"
+```
+```
+INF 22 commits scanned.
+INF no leaks found
+```
+👤 **Your decision:** look at line 862 of that old commit (`git show b7991c1:docs/01-app-docker.md | sed -n 862p`).
+If it's a realistic-looking example password in an old draft, the branch is not needed anymore (its work is in
+`main` through PR #8): `git branch -D phase-3-kubernetes`. If it was ever a **real** password, change that password.
+Lesson: old local branches keep old content alive, and local scanners find it.
+
 ### 👤 GitHub web UI: see the new check, then make it required
 
 After you push the branch and open the PR (see [git-github-basics](git-github-basics.md) / Phase 2's PR
@@ -1310,8 +2053,95 @@ Know what the state file is, why it's a **secret**, and how real teams store it.
 
 ### What's inside?
 
-<!-- PENDING:state -->
-⏳ *Commands `terraform state list` / `state show` recorded after the apply run.*
+```bash
+terraform -chdir=terraform/local/platform state list
+```
+```
+data.terraform_remote_state.cluster
+module.platform.helm_release.envoy_gateway
+module.platform.helm_release.gateway
+module.platform.helm_release.metrics_server[0]
+module.platform.kubernetes_namespace_v1.app["taskapi-dev"]
+module.platform.kubernetes_namespace_v1.app["taskapi-prod"]
+```
+One line per **address**: everything Terraform owns in this layer. The app's Helm releases are not there: not
+Terraform's.
+
+```bash
+terraform -chdir=terraform/local/platform state show 'module.platform.kubernetes_namespace_v1.app["taskapi-dev"]'
+```
+(single quotes: otherwise bash eats the `"` and the `[ ]`)
+```
+# module.platform.kubernetes_namespace_v1.app["taskapi-dev"]:
+resource "kubernetes_namespace_v1" "app" {
+    id                               = "taskapi-dev"
+    wait_for_default_service_account = false
+
+    metadata {
+        generation       = 0
+        labels           = {
+            "app.kubernetes.io/managed-by"       = "terraform"
+            "gateway-access"                     = "true"
+            "pod-security.kubernetes.io/enforce" = "restricted"
+            "pod-security.kubernetes.io/warn"    = "restricted"
+        }
+        name             = "taskapi-dev"
+        resource_version = "2352"
+        uid              = "0c90e238-381e-436c-9b08-4549b1869f90"
+    }
+}
+```
+What Terraform **remembers** about the object: the values from your code **plus** what only the cluster knew
+(`uid`, `resource_version`). The `uid` is how it knows that "taskapi-dev" is still *the same* namespace.
+
+The raw file is JSON:
+```bash
+head -c 300 terraform/local/platform/terraform.tfstate
+```
+```
+{
+  "version": 4,
+  "terraform_version": "1.17.2",
+  "serial": 14,
+  "lineage": "ab98384f-6cbf-652b-2f0a-114d6979e4c0",
+  "outputs": {
+    "app_namespaces": {
+      "value": [
+        "taskapi-dev",
+        "taskapi-prod"
+      ],
+```
+| Field | Meaning |
+|---|---|
+| `version: 4` | format of the state file itself |
+| `terraform_version` | the Terraform that last wrote it (an older Terraform refuses newer state) |
+| `serial: 14` | increases on **every** write (14 applies/refreshes so far, the experiments included). Remote backends use it to refuse an older copy overwriting a newer one |
+| `lineage` | random ID created with the state: stops you from accidentally pushing a **different** project's state over this one |
+
+And the secret part, proven without printing it (only the first line of the key):
+```bash
+terraform -chdir=terraform/local/cluster output
+grep -o '"client_key": "-----BEGIN [A-Z ]*-----' terraform/local/cluster/terraform.tfstate
+```
+```
+client_certificate = <sensitive>
+client_key = <sensitive>
+cluster_ca_certificate = <sensitive>
+cluster_name = "devops-lab"
+endpoint = "https://127.0.0.1:44497"
+...
+"client_key": "-----BEGIN RSA PRIVATE KEY-----
+```
+`terraform output` hides it; the file **contains it in plain text**. Whoever has this file is cluster-admin.
+
+After a destroy the files stay, nearly empty, plus a **backup** of the previous version:
+```
+$ ls terraform/local/cluster/ | grep -E 'config|tfstate'
+devops-lab-config
+terraform.tfstate
+terraform.tfstate.backup
+```
+(`devops-lab-config` stays too: the provider doesn't delete the kubeconfig file it wrote. It's git-ignored.)
 
 ### Why the state must never be in Git
 1. **Secrets in plain text**: layer 1's state holds the cluster's admin **private key** (`client_key`). Helm
@@ -1353,6 +2183,12 @@ Changing the backend later is one block in `versions.tf` + `terraform init -migr
 | `Saved plan is stale` | `terraform plan -out=tfplan` | State changed after planning: plan again |
 | `Error: Invalid value for variable` | read the message | A `validation` rule refused the value |
 | `docker: … error from registry: denied` (public image) | `docker logout ghcr.io` | Expired saved login (Step 4.10) |
+| `apply` was killed; next apply says "already exists" | `terraform state list` vs `kind get clusters` | Orphan: created but never saved in state (Step 4.5, mistake #3) |
+| `Error acquiring the state lock` | wait; then `terraform force-unlock <ID>` | Another apply is running, or a remote lock survived a crash (local locks free themselves) |
+| `API did not recognize GroupVersionKind … (CRD may not be installed)` | — | `kubernetes_manifest` of a CRD-based object on a fresh cluster (Step 4.7) |
+| `another operation (install/upgrade/rollback) is in progress` (Helm) | `helm history <rel> -n <ns>` | Killed Helm left `pending-*`: rollback, or uninstall if revision 1 (Step 4.8) |
+| Helm hook Job `DeadlineExceeded` | `kubectl get job <j> -o yaml` → `status.conditions` | Slow image pulls / laptop sleep vs `activeDeadlineSeconds`: re-run (Step 4.9 D) |
+| New untracked file after first apply | `git status`, `git check-ignore -v <file>` | Provider wrote a file (kubeconfig!): ignore it before any `git add` (Step 4.5) |
 | CI `terraform fmt -check` fails | `terraform fmt -recursive terraform` | Unformatted file: fix locally, commit |
 | CI `-lockfile=readonly` fails | `terraform init -upgrade` locally | Lock file not committed / outdated |
 | PR blocked "Waiting for status to be reported" | Settings → Rules → `protect-main` | Required check name doesn't match the job `name:` |
@@ -1361,20 +2197,49 @@ Changing the backend later is one block in `versions.tf` + `terraform init -migr
 
 ## ✅ Phase 4 summary
 
-<!-- PENDING:summary -->
-⏳ *Completed after the apply run.*
+**What you have now**
+- The whole platform **as code**, in 2 layers: `terraform/local/cluster` (kind, 3 nodes, digest-pinned image)
+  and `terraform/local/platform` (Envoy Gateway, metrics-server, app namespaces with their security labels,
+  the shared Gateway). Rebuilt from nothing in **~2 minutes** (Experiment D).
+- A **reusable module** (`terraform/modules/k8s-platform`) with every cluster-specific choice as an input:
+  ready to be called for AKS in Phase 8.
+- Pinned Terraform/provider versions + committed **lock files**; inputs checked by **validation** rules.
+- The app deployed **unchanged** on top (Helm), with a clear boundary: Terraform = platform, app pipeline = apps.
+- A **CI job** (fmt, validate with a read-only lock file, TFLint, Trivy config), the same checks in
+  `scripts/ci-local.sh terraform`, and Dependabot for providers.
 
-**Real problems we found and fixed (so far)**
+**Concepts you met**
+IaC, declarative vs imperative · HCL blocks/arguments/references · provider, resource, data source · variables
+(types, defaults, validation, tfvars, `TF_VAR_`), locals, outputs, `sensitive` · `init`/`fmt`/`validate`/
+`plan -out`/`apply`/`destroy` · plan symbols `+ ~ - -/+`, `(known after apply)`, `forces replacement` · state,
+serial/lineage, backup, locking, `state list/show` · lock file, version constraints, `h1:`/`zh:` hashes · root vs
+child modules, `source`, `path.module` · `count` vs `for_each`, `dynamic` blocks, `for` expressions,
+conditional expression · dependency graph, `depends_on`, parallelism · layers + `terraform_remote_state` ·
+provider configuration from another layer · Helm releases from Terraform (`helm_release`, `atomic`, `values` via
+`yamlencode`) · the CRD-at-plan-time trap · drift · import blocks · `prevent_destroy` · remote backends (preview)
+· TFLint, Trivy misconfiguration scanning · Helm's `pending-install` lock · Job `activeDeadlineSeconds`
+
+**Real problems we found and fixed**
 1. **The hand-made Phase 3 cluster blocked `apply`** (`node(s) already exist`): `plan` only compares with
    Terraform's own state → hand-made things are invisible to it (Step 4.5).
 2. **The kind provider can't import** (`doesn't support import`) → the lab cluster is recreated by Terraform
    instead (cattle, not pets) (Step 4.5).
-3. **Trivy scanned a leftover saved plan** (`terraformplan-snapshot`) → skipped in `ci-local.sh`; plans are
+3. **We killed `apply` halfway** → an orphan cluster outside the state, plus a leftover lock note. Deleted the
+   orphan, applied again. Rule: **one Ctrl+C**, never kill Terraform (Step 4.5).
+4. **The kind provider wrote a kubeconfig with the admin key into the repo folder** (`devops-lab-config`), not
+   covered by `.gitignore` → new ignore rule; always read `git status` after a new provider's first apply (Step 4.5).
+5. **`kubernetes_manifest` can't plan objects whose CRD doesn't exist yet** (`API did not recognize
+   GroupVersionKind`), even with `depends_on` → the front-door objects are a tiny local Helm chart (Step 4.7).
+6. **We killed `helm --wait` halfway** → release stuck in `pending-install`, `another operation … is in progress`
+   → `helm uninstall` + install; the chart's `resource-policy: keep` saved the password, the PVC kept the data (Step 4.8).
+7. **The laptop slept during a rebuild** → migration Job `DeadlineExceeded` (wall-clock deadline) → re-ran the same
+   `helm upgrade --install` (Step 4.9 D).
+8. **Trivy scanned a leftover saved plan** (`terraformplan-snapshot`) → skipped in `ci-local.sh`; plans are
    git-ignored because they contain real values (Step 4.10).
-4. **`docker pull` of a public GHCR image → `denied`** because of an expired saved `ghcr.io` login in Docker
+9. **`docker pull` of a public GHCR image → `denied`** because of an expired saved `ghcr.io` login in Docker
    Desktop's credential store → `docker logout ghcr.io` (Step 4.10).
-5. **`helm template` printed an empty document** (a leading `---` after a comment) → removed (Step 4.6).
-6. Behind the scenes, while building this phase: a `git worktree` created from **Windows** Git writes Windows
+10. **`helm template` printed an empty document** (a leading `---` after a comment) → removed (Step 4.6).
+11. Behind the scenes, while building this phase: a `git worktree` created from **Windows** Git writes Windows
    paths (`C:/Users/…`) into its `.git` file, which **WSL's Git can't read**. Switching it to relative paths
    (`git worktree repair --relative-paths`, Git 2.48+) added the repository setting
    `extensions.relativeWorktrees`, and WSL's older Git 2.34 then refused the **whole** repository
@@ -1382,6 +2247,32 @@ Changing the backend later is one block in `versions.tf` + `terraform init -migr
    (`git worktree repair --no-relative-paths`, `git config --unset extensions.relativeWorktrees`,
    `core.repositoryformatversion 0`). **Lesson:** if two Git versions (Windows + WSL) share one repository,
    don't turn on features the older one doesn't know.
+
+**Redo-it-yourself checklist** (without looking at the steps)
+1. Explain `init`, `plan`, `apply`, `destroy` and what the state is, in your own words.
+2. Write a root module with pinned providers (`required_providers`), a local backend, and commit its lock file.
+3. Write a variable with a type, a default and a `validation` rule; make the plan fail on purpose with `-var`.
+4. Create the kind cluster with Terraform; read the plan aloud; apply; prove "No changes" afterwards.
+5. Write a module with no provider blocks; call it from a second layer that reads the first layer's outputs
+   with `terraform_remote_state`.
+6. Install a Helm chart with `helm_release` and a namespace with `kubernetes_namespace_v1` + `for_each`.
+7. Make drift with `kubectl label`, find it with `plan`, fix it with `apply`.
+8. Find a change that `forces replacement` and explain what would be lost.
+9. Create something by hand and adopt it with an `import` block.
+10. Destroy both layers in the right order, rebuild, and time it; say what did **not** come back.
+11. Run `bash scripts/ci-local.sh terraform`; break a rule on purpose and watch TFLint catch it.
+
+**Clean up / start again**
+
+```bash
+terraform -chdir=terraform/local/platform destroy     # layer 2 first (type "yes" after reading the plan)
+terraform -chdir=terraform/local/cluster destroy      # then layer 1
+terraform -chdir=terraform/local/cluster apply        # rebuild: layer 1…
+terraform -chdir=terraform/local/platform apply       # …then layer 2, then the app with helm (Step 4.8)
+```
+
+> ⚠️ Don't mix Phase 3's `bash scripts/k8s-up.sh` with this: it would `helm upgrade` the same releases outside
+> Terraform (drift). To practise Phase 3 by hand, destroy both Terraform layers first, then run the script.
 
 **Next → Phase 5: Ansible.** Terraform creates infrastructure; **Ansible configures machines**. We'll create local
 VMs with Multipass, then use Ansible playbooks to install and configure k3s on them: the "servers you have to
