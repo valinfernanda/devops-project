@@ -5,6 +5,9 @@
 *.tfvars
 !example.tfvars
 .terraform.lock.hcl.bak
+# saved plans (terraform plan -out=tfplan): they can contain secret values in clear text
+tfplan
+*.tfplan
 
 # Kubernetes / secrets
 kubeconfig*

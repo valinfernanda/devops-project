@@ -1,0 +1,23 @@
+output "gateway_name" {
+  description = "Gateway that app HTTPRoutes reference in parentRefs."
+  value       = var.gateway_name
+}
+
+output "gateway_namespace" {
+  description = "Namespace of the Gateway (parentRefs.namespace in an HTTPRoute)."
+  value       = helm_release.envoy_gateway.namespace
+}
+
+output "app_namespaces" {
+  description = "App namespaces created, ready for `helm upgrade --install … -n <namespace>`."
+  value       = sort([for ns in kubernetes_namespace_v1.app : ns.metadata[0].name])
+}
+
+output "releases" {
+  description = "Helm releases installed by this module: name → chart version."
+  value = merge(
+    { (helm_release.envoy_gateway.name) = helm_release.envoy_gateway.version },
+    { for r in helm_release.metrics_server : r.name => r.version },
+    { (helm_release.gateway.name) = helm_release.gateway.version },
+  )
+}

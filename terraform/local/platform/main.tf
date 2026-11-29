@@ -1,0 +1,27 @@
+# =============================================================================
+# LAYER 2: everything the platform installs on top of the empty kind cluster.
+# The work is in the reusable module; this file only says "with kind settings".
+#
+#   terraform -chdir=terraform/local/platform init
+#   terraform -chdir=terraform/local/platform plan -out=tfplan
+#   terraform -chdir=terraform/local/platform apply tfplan
+#
+# Apps (the taskapi Helm releases) are NOT here on purpose: the platform team owns
+# the cluster's shared parts; app releases change many times a day and are deployed
+# by the app pipeline (Phase 3: helm by hand, Phase 6: ArgoCD). See Step 4.2.
+# =============================================================================
+
+module "platform" {
+  source = "../../modules/k8s-platform"
+
+  # Same versions as Phase 3's scripts/k8s-up.sh.
+  envoy_gateway_version        = "v1.10.0"
+  metrics_server_chart_version = "3.14.0"
+
+  # kind specifics (see the table at the top of the module's variables.tf).
+  gateway_service_type        = "NodePort"
+  gateway_node_port           = local.cluster.gateway_node_port # same number as the kind port mapping
+  metrics_server_insecure_tls = true
+
+  app_namespaces = var.app_namespaces
+}

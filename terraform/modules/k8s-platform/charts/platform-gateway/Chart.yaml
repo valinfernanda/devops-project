@@ -1,0 +1,9 @@
+# A tiny local chart: the platform's front door (k8s/platform/gateway.yaml from Phase 3),
+# with the cluster-specific parts (Service type, NodePort) turned into values.
+# Installed by Terraform (../../main.tf, helm_release.gateway), never by hand.
+apiVersion: v2
+name: platform-gateway
+description: Shared front door of the cluster (EnvoyProxy + GatewayClass + Gateway)
+type: application
+version: 0.1.0
+appVersion: "v1.10.0" # the Envoy Gateway version these objects were written for

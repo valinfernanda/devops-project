@@ -1,0 +1,57 @@
+# Same three objects as k8s/platform/gateway.yaml (Phase 3, Step 3.7), every line
+# explained there. Only the Service type and the NodePort come from values now.
+# How Envoy Gateway should create its proxy on THIS cluster.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: {{ .Values.gatewayName }}-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: {{ .Values.service.type }}
+        # "Cluster": a request arriving on ANY node reaches the Envoy pod, wherever it
+        # runs. The default "Local" timed out on kind (traffic enters via the
+        # control-plane node, where no Envoy pod runs): see Step 3.7.
+        externalTrafficPolicy: Cluster
+        {{- with .Values.service.nodePort }}
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                - port: 80
+                  nodePort: {{ . }}
+        {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: {{ .Values.gatewayName }}-proxy
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gatewayName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              {{ .Values.allowedRoutes.label }}: {{ .Values.allowedRoutes.value | quote }}
