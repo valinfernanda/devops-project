@@ -40,3 +40,4 @@
   delay: 10
   until: k3s_node_wait.rc == 0
   changed_when: false
+  check_mode: false # read-only: also run in --check, or "until" never succeeds

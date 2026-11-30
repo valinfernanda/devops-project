@@ -47,6 +47,7 @@
   retries: 30
   delay: 5
   changed_when: false
+  check_mode: false # read-only: also run in --check, or "until" never succeeds
 
 # --- Hand the admin kubeconfig to the control node (for kubectl / helm / Ansible) ----
 - name: Read the admin kubeconfig k3s generated

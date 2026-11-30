@@ -28,6 +28,9 @@
   retries: 12 # the route can need a few seconds after the pods are Ready
   delay: 5
   until: taskapi_health.status == 200
+  # A GET changes nothing, so it also runs in --check (otherwise it's skipped and the
+  # next task has no answer to show: docs/05, Experiment D).
+  check_mode: false
 
 - name: Show what /health answered
   ansible.builtin.debug:
