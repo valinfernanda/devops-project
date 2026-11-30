@@ -190,9 +190,51 @@ failure, `ImagePullBackOff` is the waiting time before the next try.
 | Writing to a read-only filesystem (`readOnlyRootFilesystem: true`) | `Read-only file system` / `Permission denied` | Write to a mounted `emptyDir` (e.g. `/tmp`) instead |
 | A one-off task (exits 0) put in a **Deployment** | Pod shows `Completed`, then restarts, then `CrashLoopBackOff` | One-off tasks belong in a **Job**, not a Deployment |
 
-Related: **`CreateContainerConfigError`**. The image is there, but the container can't even
-be created because its settings are wrong: a ConfigMap/Secret or a key in it doesn't exist,
-or `runAsNonRoot: true` with an image that runs as root. No logs either → `describe`.
+#### The 3 steps of starting a container (and which status each failure gives)
+
+Before a container runs, Kubernetes goes through three steps. The status tells you
+**which step failed**:
+
+```
+1. Download the image      → fails here = ImagePullBackOff / ErrImagePull
+2. Prepare the settings    → fails here = CreateContainerConfigError
+3. Run the container       → fails here = CrashLoopBackOff
+```
+
+| Failed at | Image on the node? | Container ever started? | Logs? | First command |
+|---|---|---|---|---|
+| 1. Download | ❌ | ❌ | ❌ | `kubectl describe pod <pod>` → Events |
+| 2. Settings | ✅ | ❌ | ❌ | `kubectl describe pod <pod>` → Events |
+| 3. Run | ✅ | ✅ | ✅ | `kubectl logs <pod> --previous` |
+
+**What happens in step 2 ("prepare the settings")?** Kubernetes collects everything the
+container needs, BEFORE starting it:
+
+- **a. Fill in env vars with their real values.** The YAML only holds *references*, e.g.
+  ([30-migrate-job.yaml](../k8s/manifests/30-migrate-job.yaml)):
+  ```yaml
+  - name: DB_PASSWORD
+    valueFrom: { secretKeyRef: { name: taskapi-db, key: password } }
+  ```
+  Kubernetes opens the Secret `taskapi-db`, reads the key `password`, and prepares
+  `DB_PASSWORD=<the value>`. Same for every `configMapKeyRef` / `envFrom: configMapRef`.
+- **b. Check the security rules.** E.g. `runAsNonRoot: true`: "does this image run as root?"
+- **c. Prepare the volumes.** E.g. the `emptyDir` for `/tmp`, or the PVC disk for Postgres.
+
+Compose does the same kind of thing: before `docker run`, it reads `.env` and replaces
+`${POSTGRES_PASSWORD}` in `compose.yaml` with the real value. In Kubernetes the values come
+from ConfigMaps and Secrets instead.
+
+#### Why `CreateContainerConfigError` happens
+
+The image is there, but step 2 fails, so the container is **never created**. No logs → `describe`.
+
+| Cause | Message in `describe` → Events (typical) | Fix |
+|---|---|---|
+| The Secret doesn't exist (e.g. you skipped `kubectl create secret` in Step 3.3) | `secret "taskapi-db" not found` | Create the Secret |
+| The ConfigMap doesn't exist (not applied yet) | `configmap "taskapi-config" not found` | `kubectl apply` the ConfigMap first |
+| The Secret/ConfigMap exists, but the **key** name is wrong (`pasword`) | `couldn't find key pasword in Secret taskapi/taskapi-db` | Fix the key name in the YAML |
+| `runAsNonRoot: true`, but the image runs as root | `container has runAsNonRoot and image will run as root` | Set a non-root `USER` in the Dockerfile, or `runAsUser:` in the pod |
 
 ---
 
