@@ -1,0 +1,6 @@
+# Variables only for the control-plane node(s).
+k3s_role: server
+# Keep app pods OFF the control plane: only k3s's own add-ons (which tolerate this
+# taint) run there. Same reason AKS separates "system" and "user" node pools.
+k3s_server_taints:
+  - CriticalAddonsOnly=true:NoExecute

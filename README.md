@@ -22,6 +22,7 @@ we made along the way. Suggested order:
 | 5 | [docs/02-ci.md](docs/02-ci.md) | Phase 2: CI, security scans, branch protection, PR workflow |
 | 6 | [docs/03-kubernetes-helm.md](docs/03-kubernetes-helm.md) | Phase 3: Kubernetes by hand, 7 experiments, then a Helm chart |
 | 7 | [docs/04-terraform.md](docs/04-terraform.md) | Phase 4: the cluster and its add-ons as Terraform code (2 layers + 1 module), Terraform in CI |
+| 8 | [docs/05-ansible.md](docs/05-ansible.md) | Phase 5: 3 real VMs (Multipass + KVM in WSL), hardened and turned into a k3s cluster by Ansible, app deployed on top |
 | ➕ | [docs/faq.md](docs/faq.md) | Every question asked along the way (Azure or not? what is kind? who owns the DB? …) |
 
 **How to use each guide:**
@@ -62,6 +63,7 @@ flowchart LR
     k8s --> mon["Prometheus + Grafana<br/>monitoring and alerts"]
     tf["Terraform"] -.creates.-> k8s
     ans["Ansible"] -.configures.-> vms["VMs (Multipass)<br/>with k3s"]
+    reg -->|image pulled by| vms
 ```
 
 ## Stack (all free)
@@ -72,7 +74,7 @@ flowchart LR
 | Containers | Docker | — |
 | Kubernetes | kind (Kubernetes IN Docker) | AKS / EKS / GKE |
 | Infrastructure as Code | Terraform | Terraform against Azure |
-| Configuration management | Ansible + local VMs (Multipass) | Azure VMs |
+| Configuration management | Ansible + local VMs (Multipass + KVM inside WSL) | Azure VMs |
 | Kubernetes packaging | Helm | — |
 | Traffic into the cluster | Gateway API + Envoy Gateway | Azure Application Gateway for Containers |
 | CI | GitHub Actions | Azure DevOps Pipelines |
@@ -88,7 +90,7 @@ flowchart LR
 - [x] **Phase 2: CI with GitHub Actions** → [docs/02-ci.md](docs/02-ci.md) ✅
 - [x] **Phase 3: Kubernetes + Helm** → [docs/03-kubernetes-helm.md](docs/03-kubernetes-helm.md) ✅
 - [x] **Phase 4: Terraform (cluster and add-ons as code)** → [docs/04-terraform.md](docs/04-terraform.md) ✅
-- [ ] Phase 5: Ansible (provision VMs + install k3s)
+- [x] **Phase 5: Ansible (provision VMs + install k3s)** → [docs/05-ansible.md](docs/05-ansible.md) ✅
 - [ ] Phase 6: CD / GitOps with ArgoCD
 - [ ] Phase 7: Monitoring & logging
 - [ ] Phase 8: Azure sprint (30-day free trial: VNet, AKS, ACR, Key Vault with Terraform)
@@ -127,6 +129,20 @@ curl http://taskapi-dev.localhost:8090/health
 terraform -chdir=terraform/local/platform destroy && terraform -chdir=terraform/local/cluster destroy  # reverse order
 ```
 
+## Quick start with Ansible (Phase 5, inside WSL Ubuntu)
+
+One-time: `sudo snap install multipass` and Python 3.13 (deadsnakes PPA), see [docs/05 Steps 5.2–5.3](docs/05-ansible.md).
+
+```bash
+bash scripts/lab-vms.sh up               # 3 Ubuntu 24.04 VMs (Multipass + KVM), writes the inventory IPs
+bash scripts/ansible-setup.sh            # control node: Python 3.13 venv with pinned Ansible + collections
+source scripts/ansible-env.sh            # activate it (every new terminal)
+ansible-playbook site.yml                # harden the VMs → k3s cluster → taskapi via Helm → /health check
+ansible-playbook site.yml                # again: changed=0 (idempotent)
+KUBECONFIG=~/.kube/devops-lab-k3s.yaml kubectl get nodes
+bash scripts/lab-vms.sh destroy          # throw the VMs away (asks first)
+```
+
 ## Folder structure (grows each phase)
 
 ```
@@ -137,19 +153,23 @@ devops-project/
 ├── .gitignore             ← files that must never be committed (secrets, state)
 ├── .gitattributes         ← forces Linux line endings for scripts/configs
 ├── .github/
-│   ├── workflows/ci.yml   ← CI: lint, scans, tests, build, push to GHCR
+│   ├── workflows/ci.yml   ← CI: lint, scans, tests, build, push to GHCR, Terraform + Ansible checks
 │   ├── workflows/codeql.yml ← SAST for Python + workflow files
 │   └── dependabot.yml     ← weekly dependency update PRs
 ├── k8s/
 │   ├── kind-cluster.yaml  ← local 3-node Kubernetes cluster
 │   ├── platform/          ← shared front door (Gateway) + namespaces (DevOps-owned)
 │   └── manifests/         ← the app as plain Kubernetes YAML, written by hand
-├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod)
+├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod / values-k3s)
 ├── terraform/
 │   ├── .tflint.hcl        ← Terraform linter rules
 │   ├── local/cluster/     ← layer 1: the kind cluster as code
 │   ├── local/platform/    ← layer 2: Envoy Gateway, metrics-server, namespaces, Gateway
 │   └── modules/k8s-platform/ ← reusable platform module (kind now, AKS in Phase 8)
+├── lab/cloud-init.yaml    ← what each lab VM gets at birth: admin user "ops" + your SSH key
+├── ansible/               ← Phase 5: inventory, roles (base, ssh_hardening, firewall, k3s, taskapi), playbooks
+│   ├── site.yml           ← everything: provision.yml → k3s.yml → deploy-app.yml
+│   └── Dockerfile         ← pinned checks image (ansible-lint, syntax check) for CI + ci-local
 ├── app/                   ← Task API (FastAPI + PostgreSQL)
 │   ├── Dockerfile         ← production multi-stage image (311 MB, non-root)
 │   ├── taskapi/           ← application code
@@ -157,7 +177,10 @@ devops-project/
 │   └── tests/             ← unit + integration tests
 ├── scripts/
 │   ├── 00-install-tools.sh   ← installs kubectl, kind, terraform, helm, ansible, k9s
-│   ├── ci-local.sh           ← runs the CI checks locally before you push (`terraform` = IaC checks only)
+│   ├── ci-local.sh           ← runs the CI checks locally before you push (`terraform` / `ansible` = only those)
+│   ├── lab-vms.sh            ← creates / stops / destroys the 3 lab VMs (Multipass), writes the inventory IPs
+│   ├── ansible-setup.sh      ← builds the Ansible control node (Python 3.13 virtualenv, pinned versions)
+│   ├── ansible-env.sh        ← `source` it: activates that virtualenv for the current terminal
 │   └── git-playground.sh     ← safe Git sandbox: replays every handbook example
 └── docs/                  ← one detailed guide per phase
     ├── 00-setup.md
@@ -165,6 +188,7 @@ devops-project/
     ├── 02-ci.md
     ├── 03-kubernetes-helm.md
     ├── 04-terraform.md
+    ├── 05-ansible.md
     ├── git-github-basics.md ← Git & GitHub from zero (+ exercises)
     ├── github-handbook.md ← real outputs, every GitHub feature, programmer + DevOps cases
     ├── glossary.md        ← every term, plain English

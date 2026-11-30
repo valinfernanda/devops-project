@@ -1,0 +1,28 @@
+# ---------------------------------------------------------- PLATFORM READY ------
+# k3s installs its add-ons (Gateway API types, Traefik) as Helm charts IN THE
+# BACKGROUND, after the nodes are Ready. On a fresh cluster, deploying the app right
+# away failed with: no matches for kind "HTTPRoute" ... ensure CRDs are installed first
+# (docs/05, Experiment D). So "k3s.yml finished" must mean "the platform is usable".
+# Called from k3s.yml AFTER the agents joined (k3s's install Jobs run on workers).
+
+- name: Wait until the Gateway API types exist (CRD HTTPRoute established)
+  ansible.builtin.command: >-
+    {{ k3s_bin }} kubectl wait --for=condition=Established
+    crd/httproutes.gateway.networking.k8s.io --timeout=10s
+  register: k3s_crd_wait
+  until: k3s_crd_wait.rc == 0 # "wait" fails at once while the CRD doesn't exist yet
+  retries: 30
+  delay: 10
+  changed_when: false
+  check_mode: false
+
+- name: Wait until Traefik serves the Gateway "main" (Programmed)
+  ansible.builtin.command: >-
+    {{ k3s_bin }} kubectl wait --for=condition=Programmed
+    gateway/main -n kube-system --timeout=10s
+  register: k3s_gateway_wait
+  until: k3s_gateway_wait.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+  check_mode: false

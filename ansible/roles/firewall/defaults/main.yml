@@ -1,0 +1,11 @@
+# SSH is allowed ONLY from the management network: in the lab, the Multipass bridge
+# (every tool connects from 10.x.y.1 there); in a company, the VPN or bastion subnet.
+# Password guessing is already useless (role ssh_hardening: keys only).
+firewall_ssh_port: "22"
+firewall_ssh_from: "{{ lab_network_cidr }}"
+
+# Extra "allow" rules, set per group in inventory/group_vars (k3s_cluster.yml).
+# Each item: { port: "6443" | "any", proto: tcp | udp | any, from: CIDR, comment: text }
+# ⚠️ No apostrophe (') in a comment: the ufw module splits its command line like a shell
+#    does, so "app's" fails with "No closing quotation" (docs/05, Step 5.5).
+firewall_rules: []

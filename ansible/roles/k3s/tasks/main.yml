@@ -1,0 +1,22 @@
+# =============================================================================
+# Role "k3s": install a pinned k3s binary and run it as a server or an agent.
+# We don't use "curl -sfL https://get.k3s.io | sh -": that runs whatever script the
+# internet serves today. Here every step is visible, pinned and checksummed.
+# =============================================================================
+
+- name: Check k3s_role
+  ansible.builtin.assert:
+    that: k3s_role in ['server', 'agent']
+    fail_msg: "k3s_role must be 'server' or 'agent' (set in inventory/group_vars), got: {{ k3s_role | default('unset') }}"
+    quiet: true
+
+- name: Install the k3s binary (shared by server and agent)
+  ansible.builtin.import_tasks: install.yml
+
+- name: Set up the server (control plane)
+  ansible.builtin.include_tasks: server.yml
+  when: k3s_role == 'server'
+
+- name: Set up the agent (worker)
+  ansible.builtin.include_tasks: agent.yml
+  when: k3s_role == 'agent'

@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------- SERVER ---------
+- name: Write the server config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart k3s
+
+# k3s applies every YAML file in this folder by itself, at start and on every change
+# ("auto-deploying manifests"): our platform add-ons, owned by the server.
+- name: Create the auto-deploy manifests folder
+  ansible.builtin.file:
+    path: "{{ k3s_manifests_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Platform manifests (Traefik with Gateway API, Gateway "main")
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ k3s_manifests_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - traefik-config.yaml
+    - gateway-main.yaml
+
+# Handlers FIRST: on the very first run "restarted" also starts k3s. (Our first version
+# did "start" and then the handler restarted it right away: one start too many.)
+- name: Restart k3s now if its binary/config/unit changed (agents need a working server)
+  ansible.builtin.meta: flush_handlers
+
+- name: Keep k3s running and start it at every boot
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service }}"
+    state: started
+    enabled: true
+
+- name: Wait until the API server answers "ok"
+  ansible.builtin.command: "{{ k3s_bin }} kubectl get --raw=/readyz"
+  register: k3s_readyz
+  until: k3s_readyz.rc == 0 and k3s_readyz.stdout == 'ok'
+  retries: 30
+  delay: 5
+  changed_when: false
+  check_mode: false # read-only: also run in --check, or "until" never succeeds
+
+# --- Hand the admin kubeconfig to the control node (for kubectl / helm / Ansible) ----
+- name: Read the admin kubeconfig k3s generated
+  ansible.builtin.slurp:
+    src: "{{ k3s_config_dir }}/k3s.yaml"
+  register: k3s_admin_kubeconfig
+  no_log: true # it contains the cluster-admin client key
+
+- name: Save it on the control node, pointing at this server's IP
+  ansible.builtin.copy:
+    # k3s writes https://127.0.0.1:6443 and names everything "default"
+    content: >-
+      {{ k3s_admin_kubeconfig.content | b64decode
+         | replace('https://127.0.0.1:6443', k3s_api_url)
+         | replace(': default', ': ' ~ k3s_context_name) }}
+    dest: "{{ k3s_kubeconfig_local }}"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+  no_log: true

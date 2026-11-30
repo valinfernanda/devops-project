@@ -1,0 +1,100 @@
+# =============================================================================
+# Role "base": what EVERY server needs before it does anything useful.
+# Each task describes a STATE ("package X is present"), not an action, so running
+# the role twice changes nothing the second time (idempotency).
+# =============================================================================
+
+- name: Apply pending package updates (safe upgrade, like "apt-get upgrade")
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600 # skip "apt update" if the package list is less than 1 h old
+    upgrade: safe
+  register: base_upgrade
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+
+- name: Set the timezone
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+
+# --- Security updates every night, but NO surprise reboots -----------------------
+- name: Turn on unattended security upgrades (daily)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      // Managed by Ansible (role base). Run "apt update" + security upgrades once a day.
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configure unattended upgrades (security only, never reboot by itself)
+  ansible.builtin.template:
+    src: 52-devops-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52-devops-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+# --- Users ------------------------------------------------------------------------
+- name: Create the group of users allowed to log in over SSH
+  ansible.builtin.group:
+    name: "{{ base_ssh_group }}"
+    state: present
+
+- name: Admin users exist, are in sudo + the SSH group
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    groups: [sudo, "{{ base_ssh_group }}"]
+    append: true # ADD these groups, don't remove the user from others
+    shell: /bin/bash
+    password_lock: true # no password login, ever: SSH keys only
+  loop: "{{ base_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Admin users have EXACTLY their key (any other key is removed)
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ lookup('ansible.builtin.file', item.pubkey_file) }}"
+    exclusive: true
+  loop: "{{ base_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Break-glass users may still log in over SSH
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: ["{{ base_ssh_group }}"]
+    append: true
+  loop: "{{ base_breakglass_users }}"
+
+# --- Kubernetes prerequisite: no swap ---------------------------------------------
+- name: Turn swap off now (the kubelet expects predictable memory)
+  ansible.builtin.command: swapoff --all
+  when: ansible_facts.swaptotal_mb > 0
+  changed_when: true
+
+- name: Keep swap off after a reboot (comment out swap lines in /etc/fstab)
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+# --- Reboot only if an update asked for it ------------------------------------------
+- name: Check whether an update needs a reboot
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: base_reboot_flag
+
+- name: Reboot (new kernel or core library)
+  ansible.builtin.reboot:
+    msg: "Reboot by Ansible: package updates need it"
+    reboot_timeout: 600
+  when:
+    - base_reboot_if_required | bool
+    - base_reboot_flag.stat.exists

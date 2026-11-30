@@ -15,7 +15,7 @@ learning how that cloud *creates* the cluster and its networking.
 |---|---|---|
 | Kubernetes | **kind** (or minikube, k3d) | AKS / EKS / GKE |
 | Infrastructure as Code | Terraform with `kind`, `kubernetes`, `helm`, `docker` providers; **LocalStack** for AWS-like APIs | Terraform → Azure |
-| VMs for Ansible | **Multipass** (uses Hyper-V) | Azure VMs |
+| VMs for Ansible | **Multipass** (KVM inside WSL, see Q5) | Azure VMs |
 | Container registry | **GHCR** | ACR |
 | CI/CD | **GitHub Actions** + **ArgoCD** | Azure DevOps |
 | Monitoring | **Prometheus + Grafana + Loki** | Azure Monitor |
@@ -74,7 +74,7 @@ Your laptop becomes a mini data center:
 │  │  kind cluster = 3 containers acting as nodes                  │   │
 │  │  [control-plane] [worker 1: app, argo] [worker 2: db, grafana]│   │
 │  └───────────────────────────────────────────────────────────────┘   │
-│  ┌───────── Hyper-V / Multipass (Phase 5 only) ──────────────────┐   │
+│  ┌──── Multipass + KVM, INSIDE WSL Ubuntu (Phase 5 only) ────────┐   │
 │  │  VM-1 Ubuntu   VM-2 Ubuntu   VM-3 Ubuntu  ← "real servers"    │   │
 │  └───────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────────────────────────────────────────────┘
@@ -109,6 +109,15 @@ multipass stop --all / delete --all / purge
 ```
 
 3 VMs × 2 GB = 6 GB RAM (fine with 31 GB). Storage will be redirected to D:. Installed in Phase 5.
+
+> **Update after Phase 5 (what really happened, [docs/05 Step 5.2](05-ansible.md#step-52-real-vms-on-a-windows-laptop)):**
+> - **VirtualBox + Vagrant really didn't work**: the VM hung at boot (`rcu_sched detected stalls`), because with
+>   WSL2/Docker, Hyper-V owns the CPU's virtualization and VirtualBox has to run on top of it ("NEM" mode).
+> - **Multipass is the tool, but installed _inside WSL Ubuntu_** (`sudo snap install multipass`), not on Windows.
+>   There it uses **KVM** (nested virtualization: `/dev/kvm` exists in WSL), and the VMs sit on a bridge that WSL
+>   reaches directly. (Installed on Windows, it would need admin rights and put the VMs on a Hyper-V network
+>   outside WSL; we didn't need to try that.)
+> - Ubuntu **24.04** images (not 22.04), and the VMs live in WSL's virtual disk, not on D:.
 
 ---
 
@@ -278,3 +287,44 @@ git ls-remote --heads origin my-branch     # prints a line → the branch IS on 
 curl -s "https://api.github.com/repos/<you>/<repo>/pulls?head=<you>:my-branch" | grep '"number"'
                                             # prints nothing → no PR yet
 ```
+
+---
+
+## Q16. Why does Ansible run from a virtualenv in WSL and not from a Docker container like the other tools?
+
+We tried the container first (an "execution environment": same image locally and in CI). It **couldn't reach the
+VMs**: `ssh: connect to host 10.97.0.6 port 22: Connection timed out`, also with `--network host`. Docker
+Desktop's engine runs in its own small VM with its own network; the Multipass bridge exists only inside WSL
+Ubuntu. So:
+
+| Job | Runs where | Why |
+|---|---|---|
+| Real runs (`ansible-playbook site.yml`) | Python 3.13 **virtualenv in WSL** (`scripts/ansible-setup.sh`) | needs the VM network |
+| Checks (ansible-lint, syntax check) | **Docker image** `ansible/Dockerfile` (CI + `ci-local.sh`) | no network needed, identical on every machine |
+
+Both are built from the **same lock files** (`ansible/requirements.txt` + `requirements.yml`), so the versions
+match. Details: [docs/05 Step 5.3](05-ansible.md#step-53-the-control-node).
+
+---
+
+## Q17. Do the 3 VMs have to keep running? What do they cost my laptop?
+
+About **6 GB RAM** (3 × 2 GB) and ~3 × 12 GB of (thin) disk inside WSL's virtual disk. Stop them when you're done:
+
+```bash
+bash scripts/lab-vms.sh stop       # power off, keep everything (resume: bash scripts/lab-vms.sh up)
+bash scripts/lab-vms.sh destroy    # delete them for good (asks first); rebuild = up + ansible-playbook site.yml
+```
+
+After `up`, check that the IPs didn't change (`lab-ips.yml` is rewritten every time) and re-run
+`ansible-playbook site.yml`: on a healthy lab it reports `changed=0`.
+
+---
+
+## Q18. Terraform or Ansible: which one do I use for what?
+
+**Terraform creates, Ansible configures.** Terraform talks to APIs (Azure, kind, Helm) and keeps a **state** of
+what it made; Ansible logs into machines over SSH and makes them look like the playbook says, without a state file.
+Typical pairing in a company: Terraform creates 10 Azure VMs + network + firewall rules; Ansible installs and
+hardens what runs inside them. With managed Kubernetes (AKS), there are no VMs to configure, so Ansible's share
+shrinks, but it stays the tool for "servers you log into" (databases, bastions, build agents, on-prem).

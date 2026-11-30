@@ -1,0 +1,13 @@
+# =============================================================================
+# EVERYTHING, in order: fresh VMs → hardened servers → k3s cluster → app running.
+#   ansible-playbook site.yml
+# Safe to run again at any time: a second run reports changed=0 (idempotent).
+# =============================================================================
+- name: Provision the servers
+  ansible.builtin.import_playbook: provision.yml
+
+- name: Install k3s
+  ansible.builtin.import_playbook: k3s.yml
+
+- name: Deploy the app
+  ansible.builtin.import_playbook: deploy-app.yml

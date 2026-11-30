@@ -1,0 +1,13 @@
+# The SAME chart as Phase 3/4 (helm/taskapi), with a k3s values file on top.
+# playbook_dir = the ansible/ folder → the chart is one level up.
+taskapi_chart_path: "{{ playbook_dir }}/../helm/taskapi"
+taskapi_values_files:
+  - "{{ taskapi_chart_path }}/values-k3s.yaml"
+taskapi_release: taskapi
+taskapi_namespace: taskapi
+taskapi_kubeconfig: "{{ lab_kubeconfig }}"
+
+# Smoke test after the deploy: GET /health through the front door (Traefik on port 80
+# of any node), with the hostname the HTTPRoute matches (values-k3s.yaml).
+taskapi_hostname: taskapi.k3s.lab
+taskapi_url: "http://{{ k3s_server_ip }}/health"

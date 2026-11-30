@@ -1,0 +1,49 @@
+# =============================================================================
+# Role "firewall": UFW (Uncomplicated FireWall, Ubuntu's front-end to the kernel's
+# packet filter). Default: block everything coming IN, allow everything going OUT,
+# then open only the ports listed in firewall_rules.
+#
+# ORDER MATTERS: the SSH rule is added BEFORE the firewall is switched on. The other
+# way round, "deny incoming" would cut the SSH connection Ansible is using.
+# =============================================================================
+
+- name: Install UFW
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Allow SSH from the management network first, so turning the firewall on can't lock us out
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ firewall_ssh_from }}"
+    port: "{{ firewall_ssh_port }}"
+    proto: tcp
+    comment: "SSH from the management network (Ansible, admins, multipass)"
+
+# Our first version used "ufw limit 22/tcp" (max 6 new connections per 30 s per IP).
+# Every tool here (ssh, Ansible, multipass shell/exec) comes from ONE IP, so it locked
+# us out (docs/05, Step 5.5). Removed AFTER the allow above, so SSH is never closed.
+- name: Remove the old rate-limited SSH rule
+  community.general.ufw:
+    rule: limit
+    port: "{{ firewall_ssh_port }}"
+    proto: tcp
+    delete: true
+
+- name: Allow the ports this server's role needs
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item.from }}"
+    port: "{{ omit if item.port == 'any' else item.port }}"
+    proto: "{{ item.proto }}"
+    comment: "{{ item.comment }}"
+  loop: "{{ firewall_rules }}"
+  loop_control:
+    label: "{{ item.port }}/{{ item.proto }} from {{ item.from }}"
+
+- name: Turn the firewall on (deny incoming by default, log blocked packets)
+  community.general.ufw:
+    state: enabled
+    policy: deny
+    direction: incoming
+    logging: "low"

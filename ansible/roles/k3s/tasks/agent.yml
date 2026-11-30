@@ -1,0 +1,43 @@
+# ----------------------------------------------------------------- AGENT ---------
+# The join token is NOT stored in Git or in the inventory: we read it from the server
+# at run time (k3s generated it there on first start).
+- name: Read the join token from the server
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/node-token
+  delegate_to: "{{ groups['k3s_servers'][0] }}"
+  run_once: true
+  register: k3s_node_token
+  no_log: true
+
+- name: Write the agent config (server URL + token)
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    k3s_join_token: "{{ k3s_node_token.content | b64decode | trim }}"
+  no_log: true
+  notify: Restart k3s
+
+- name: Restart the agent now if its binary/config/unit changed (first run = first start)
+  ansible.builtin.meta: flush_handlers
+
+- name: Keep the k3s agent running and start it at every boot
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service }}"
+    state: started
+    enabled: true
+
+- name: Wait until the server reports this node Ready
+  ansible.builtin.command: >-
+    {{ k3s_bin }} kubectl wait node/{{ inventory_hostname }}
+    --for=condition=Ready --timeout=180s
+  delegate_to: "{{ groups['k3s_servers'][0] }}"
+  register: k3s_node_wait
+  retries: 6 # "wait" fails at once if the node isn't registered yet
+  delay: 10
+  until: k3s_node_wait.rc == 0
+  changed_when: false
+  check_mode: false # read-only: also run in --check, or "until" never succeeds

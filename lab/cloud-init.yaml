@@ -1,0 +1,22 @@
+#cloud-config
+# =============================================================================
+# What every lab VM gets AT BIRTH (Phase 5). Multipass passes this file to
+# cloud-init, the same first-boot tool every cloud VM uses (Azure "custom data",
+# AWS "user data"). Kept deliberately tiny: an admin user + your SSH key.
+# Everything else (packages, hardening, firewall, k3s) is Ansible's job.
+#
+# scripts/lab-vms.sh replaces __LAB_PUBKEY__ with ~/.ssh/devops-lab_ed25519.pub
+# before calling "multipass launch --cloud-init". Explained in docs/05-ansible.md (Step 5.2).
+# =============================================================================
+users:
+  - default                 # keep Multipass's "ubuntu" user: "multipass shell" is your break-glass door
+  - name: ops               # the admin account Ansible logs in with
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true       # no password at all: SSH keys only
+    ssh_authorized_keys:
+      - __LAB_PUBKEY__
+
+# Ansible needs Python on the target; Ubuntu cloud images already ship python3.
+package_update: false       # updates are Ansible's job (role "base"), not first boot's

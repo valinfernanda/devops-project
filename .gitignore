@@ -31,3 +31,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+
+# Ansible lab (Phase 5): VM IPs written by scripts/lab-vms.sh (different on every laptop)
+ansible/inventory/lab-ips.yml
+
+# ansible-lint cache (Phase 5)
+ansible/.ansible/

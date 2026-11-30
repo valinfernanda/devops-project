@@ -1,0 +1,5 @@
+# Handlers run only when a task NOTIFIES them, and only once, even if notified 5 times.
+- name: Restart sshd
+  ansible.builtin.systemd_service:
+    name: ssh # Ubuntu's name for the OpenSSH server unit
+    state: restarted

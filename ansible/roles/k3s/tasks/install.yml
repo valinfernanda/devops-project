@@ -1,0 +1,34 @@
+- name: Download the pinned k3s binary, refused if its SHA-256 doesn't match {{ k3s_version }}
+  ansible.builtin.get_url:
+    # urlencode: the "+" in "v1.37.2+k3s1" must be written %2B inside a URL
+    url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}/k3s"
+    dest: "{{ k3s_bin }}"
+    checksum: "sha256:{{ k3s_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart k3s
+
+- name: Add kubectl, crictl and ctr (all three are the same k3s binary)
+  ansible.builtin.file:
+    src: "{{ k3s_bin }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [kubectl, crictl, ctr]
+
+- name: Create the config folder
+  ansible.builtin.file:
+    path: "{{ k3s_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: "/etc/systemd/system/{{ k3s_service }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart k3s

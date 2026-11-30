@@ -7,8 +7,10 @@
 #   dependency-scan ───┘───────────┘
 #
 #   terraform (fmt → validate → tflint → Trivy config)   ← independent, Phase 4
+#   ansible   (hadolint → ansible-lint → syntax check)   ← independent, Phase 5
 #
-# Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10).
+# Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10;
+# Ansible job: docs/05-ansible.md, Step 5.9).
 # =============================================================================
 name: CI
 
@@ -123,6 +125,40 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE"
           config --severity HIGH,CRITICAL --exit-code 1 /src/terraform
+
+  # ---------------------------------------------------------------------------
+  # Configuration-management checks. No VMs, no SSH, no secrets: only reads the
+  # playbooks/roles. Same pinned versions as the WSL virtualenv (same lock files).
+  ansible:
+    name: Ansible (lint, syntax check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: hadolint (ansible/Dockerfile)
+        run: docker run --rm -i "$HADOLINT_IMAGE" < ansible/Dockerfile
+
+      - name: Build the Ansible checks image (ansible-core, ansible-lint, collections)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ansible
+          tags: devops-ansible:ci
+          load: true
+          cache-from: type=gha,scope=ansible
+          cache-to: type=gha,scope=ansible,mode=max
+
+      # --user + HOME=/tmp: the container writes ansible-lint's cache (ansible/.ansible/)
+      # into the checked-out repo, so it must run as the runner's own user.
+      - name: ansible-lint (production profile)
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work"
+          devops-ansible:ci ansible-lint
+
+      - name: Syntax check (every playbook, through site.yml)
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work"
+          devops-ansible:ci ansible-playbook --syntax-check site.yml
 
   # ---------------------------------------------------------------------------
   test:

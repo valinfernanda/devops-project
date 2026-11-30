@@ -1,0 +1,26 @@
+# =============================================================================
+# PLAYBOOK 2/3: install k3s, the server FIRST (agents need it to join), then wait
+# until the platform add-ons are usable.
+#   ansible-playbook k3s.yml
+# =============================================================================
+- name: Install the k3s server (control plane)
+  hosts: k3s_servers
+  become: true
+  roles:
+    - k3s
+
+- name: Install the k3s agents (workers) and join them to the server
+  hosts: k3s_agents
+  become: true
+  roles:
+    - k3s
+
+- name: Wait until the platform is ready (Gateway API types, Traefik, Gateway "main")
+  hosts: k3s_servers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Wait for the add-ons k3s installs in the background
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: wait_platform.yml

@@ -1,0 +1,12 @@
+// {{ ansible_managed }}
+// Security updates only (no feature updates that could change behaviour overnight).
+Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-security";
+    "${distro_id}ESMApps:${distro_codename}-apps-security";
+    "${distro_id}ESM:${distro_codename}-infra-security";
+};
+// A Kubernetes node must NOT reboot on its own: pods would die without warning.
+// Reboots are planned (drain the node first) and done by Ansible (role base).
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";

@@ -1,0 +1,36 @@
+# {{ ansible_managed }}
+# k3s installs Traefik (its built-in ingress controller) with a Helm chart. A
+# HelmChartConfig is k3s's way to pass extra values to that chart: here we turn on
+# Traefik's Gateway API support, so the SAME HTTPRoute our chart already ships
+# (helm/taskapi/templates/httproute.yaml) works here too. On kind it was Envoy Gateway.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+    # The chart can create its own Gateway; we write ours (gateway-main.yaml) to
+    # control its name and who may attach routes to it.
+    gateway:
+      enabled: false
+    # The front door must survive a dead node. With 1 replica (the chart default)
+    # Experiment C (docs/05, Step 5.8) lost ALL traffic for ~6 min when that node died,
+    # although the app itself was still running on the other worker.
+    deployment:
+      replicas: {{ k3s_traefik_replicas }}
+    # Never 2 Traefik pods on the same node.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+    # Draining a node for maintenance keeps at least 1 Traefik serving.
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1

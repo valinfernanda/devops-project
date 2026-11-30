@@ -1,0 +1,9 @@
+galaxy_info:
+  author: valinfernanda
+  description: Pinned, checksummed k3s server/agent install (no curl | sh), Traefik with Gateway API
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

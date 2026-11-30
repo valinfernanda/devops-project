@@ -1,0 +1,9 @@
+galaxy_info:
+  author: valinfernanda
+  description: Host firewall with UFW (deny incoming by default, allow-list per server role)
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

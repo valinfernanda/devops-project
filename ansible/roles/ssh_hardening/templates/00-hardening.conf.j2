@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+#
+# Why "00-": sshd reads /etc/ssh/sshd_config.d/*.conf in alphabetical order and the
+# FIRST value it sees for a setting wins. Ubuntu 24.04's cloud image ships
+# 60-cloudimg-settings.conf; a "99-hardening.conf" would lose to it. "00-" always wins.
+
+# Keys only: no passwords, no keyboard-interactive, no root.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+
+# Only this group may log in at all (a forgotten account with a key is still locked out).
+AllowGroups {{ ssh_hardening_allow_group }}
+
+# Fewer guesses, less time to make them.
+MaxAuthTries {{ ssh_hardening_max_auth_tries }}
+LoginGraceTime {{ ssh_hardening_login_grace_time }}
+ClientAliveInterval {{ ssh_hardening_client_alive_interval }}
+ClientAliveCountMax {{ ssh_hardening_client_alive_count_max }}
+
+# Features an admin login doesn't need: each one is an attack path less.
+X11Forwarding no
+AllowAgentForwarding no
+PermitTunnel no

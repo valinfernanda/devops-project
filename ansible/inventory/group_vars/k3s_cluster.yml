@@ -1,0 +1,25 @@
+# =============================================================================
+# Variables for every k3s node (servers AND agents).
+# =============================================================================
+
+# --- k3s version: pinned, with the checksum of the exact binary ------------------
+# Bump BOTH lines together. The checksum comes from the release's sha256sum-amd64.txt:
+#   https://github.com/k3s-io/k3s/releases/download/v1.37.2%2Bk3s1/sha256sum-amd64.txt
+# (Dependabot can't see this: bump it by hand, like the tool images in ci.yml.)
+k3s_version: v1.37.2+k3s1
+k3s_sha256: 265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda
+
+# --- Cluster addressing (k3s_server_ip, k3s_api_url: group_vars/all.yml) -------------
+k3s_cluster_cidr: 10.42.0.0/16 # pod IPs (k3s default)
+k3s_service_cidr: 10.43.0.0/16 # Service IPs (k3s default)
+
+# --- Firewall (role "firewall"): what each node must accept -------------------------
+# Source: https://docs.k3s.io/installation/requirements#inbound-rules-for-k3s-nodes
+firewall_rules:
+  - { port: "6443", proto: tcp, from: "{{ lab_network_cidr }}", comment: "k3s API server (agents + kubectl)" }
+  - { port: "10250", proto: tcp, from: "{{ lab_network_cidr }}", comment: "kubelet (metrics, logs, exec)" }
+  - { port: "8472", proto: udp, from: "{{ lab_network_cidr }}", comment: "flannel VXLAN: pod-to-pod across nodes" }
+  - { port: "80", proto: tcp, from: "{{ lab_network_cidr }}", comment: "Traefik HTTP, the front door of the app" }
+  - { port: "443", proto: tcp, from: "{{ lab_network_cidr }}", comment: "Traefik HTTPS" }
+  - { port: "any", proto: any, from: "{{ k3s_cluster_cidr }}", comment: "pods talking to the node" }
+  - { port: "any", proto: any, from: "{{ k3s_service_cidr }}", comment: "services talking to the node" }

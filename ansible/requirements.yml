@@ -1,0 +1,13 @@
+# Ansible COLLECTIONS (bundles of modules) our roles use, pinned to exact versions.
+# Installed into the toolbox image at build time (ansible/Dockerfile):
+#   ansible-galaxy collection install -r requirements.yml
+#
+# Dependabot has no "ansible-galaxy" ecosystem, so nobody opens PRs for these:
+# check https://galaxy.ansible.com now and then and bump them by hand (then re-run the lab).
+collections:
+  - name: ansible.posix        # authorized_key, sysctl
+    version: "2.2.2"
+  - name: community.general    # ufw (firewall), timezone
+    version: "14.0.1"
+  - name: kubernetes.core      # helm, k8s, k8s_info (deploy the app, check the cluster)
+    version: "6.6.0"

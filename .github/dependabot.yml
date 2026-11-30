@@ -40,6 +40,22 @@ updates:
       terraform-providers:
         patterns: ["*"]
 
+  # Ansible toolchain, Phase 5: ansible-core, ansible-lint, kubernetes (ansible/requirements.txt)
+  # + the checks image base digest (ansible/Dockerfile). NOT covered (no Dependabot ecosystem):
+  # the collections in ansible/requirements.yml and k3s_version in group_vars: bump by hand.
+  - package-ecosystem: pip
+    directory: /ansible
+    schedule:
+      interval: weekly
+    groups:
+      ansible-toolchain:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /ansible
+    schedule:
+      interval: weekly
+
   # Actions in .github/workflows (updates the pinned commit SHAs + version comments)
   - package-ecosystem: github-actions
     directory: /

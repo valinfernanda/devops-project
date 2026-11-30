@@ -1,0 +1,7 @@
+# Only members of this group may log in (role base puts ops + ubuntu in it).
+ssh_hardening_allow_group: "{{ base_ssh_group | default('ssh-users') }}"
+ssh_hardening_max_auth_tries: 3
+ssh_hardening_login_grace_time: 30 # seconds to finish logging in before being dropped
+# Drop dead sessions: ping the client every 300 s, give up after 2 missed answers.
+ssh_hardening_client_alive_interval: 300
+ssh_hardening_client_alive_count_max: 2

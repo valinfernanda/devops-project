@@ -1,0 +1,14 @@
+# K3S LAB (Phase 5, VMs made by Multipass, configured by Ansible). Only the
+# DIFFERENCES from values.yaml. Deployed by ansible/roles/taskapi:
+#   ansible-playbook deploy-app.yml
+httpRoute:
+  hostname: taskapi.k3s.lab
+  # The Gateway "main" is created by Ansible (role k3s) next to Traefik, in kube-system.
+  gateway:
+    name: main
+    namespace: kube-system
+  # The "panic mode" switch is an Envoy Gateway object (BackendTrafficPolicy); Traefik
+  # doesn't know that type, so the chart must not render it here.
+  disablePanicMode: false
+podDisruptionBudget:
+  enabled: true # 2 replicas on 2 worker nodes: draining one node keeps 1 pod serving

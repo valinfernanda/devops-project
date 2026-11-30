@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# Same unit the official install script writes (https://get.k3s.io), as a template.
+[Unit]
+Description=Lightweight Kubernetes ({{ k3s_role }})
+Documentation=https://k3s.io
+Wants=network-online.target
+After=network-online.target
+
+[Install]
+WantedBy=multi-user.target
+
+[Service]
+# notify = systemd waits until k3s says "I'm ready" before calling the start a success
+Type=notify
+# process = on stop, kill k3s only: running containers keep going until k3s is back.
+# (systemd has no end-of-line comments: a "#" after a value would become part of it.)
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+TimeoutStartSec=0
+Restart=always
+RestartSec=5s
+ExecStartPre=-/sbin/modprobe br_netfilter
+ExecStartPre=-/sbin/modprobe overlay
+ExecStart={{ k3s_bin }} {{ k3s_role }}
