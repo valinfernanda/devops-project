@@ -150,6 +150,50 @@ flowchart LR
 | `CrashLoopBackOff` | Container keeps crashing | App error at startup: check `kubectl logs --previous` |
 | `OOMKilled` | Used more memory than its limit | Limit too low, or a memory leak |
 
+### 📚 Concept: `ImagePullBackOff` vs `CrashLoopBackOff` (how to tell them apart)
+
+Read the name in two parts. **`BackOff`** only means *"it failed, Kubernetes waits, then
+tries again"*, and the wait doubles each time (10 s, 20 s, 40 s, … up to 5 min). The
+**first word** says WHAT failed:
+
+| | `ImagePull`BackOff | `CrashLoop`BackOff |
+|---|---|---|
+| What failed | Downloading the **image** | The **container** itself: it starts, then dies, again and again |
+| Does the image exist on the node? | ❌ No, the download never finished | ✅ Yes |
+| Did the container ever start? | ❌ **Never**, there is nothing to run yet | ✅ **Yes**, it ran and then exited |
+| Are there logs? | ❌ **No** (`kubectl logs` shows nothing useful) | ✅ **Yes**, from the crashed try |
+| Problem is… | **Before** the app runs (name, tag, access, network) | **Inside** the app or its settings |
+| First command | `kubectl describe pod <pod>` → read **Events** at the bottom | `kubectl logs <pod> --previous` (log of the last crash) |
+
+`ErrImagePull` is the same problem as `ImagePullBackOff`: `ErrImagePull` is the first
+failure, `ImagePullBackOff` is the waiting time before the next try.
+
+#### Why `ImagePullBackOff` happens
+
+| Cause | Message in `describe` → Events (typical) | Fix |
+|---|---|---|
+| Typo in the image name or tag (Experiment D) | `manifest unknown` / `not found` | Fix the tag; check it exists in the registry |
+| Image is private and the cluster has no login | `unauthorized` / `denied` | Make the package public, or add an `imagePullSecrets` |
+| Image only exists on your laptop (built, never pushed) | `not found` | `docker push` it, or for kind: `kind load docker-image <image>` |
+| Image built for another CPU (arm64 vs amd64) | `no matching manifest for linux/amd64` | Build for the node's platform (`docker buildx build --platform ...`) |
+| Network / registry problem | `i/o timeout`, `toomanyrequests` (Docker Hub rate limit) | Check internet/DNS; wait, or log in to the registry |
+
+#### Why `CrashLoopBackOff` happens
+
+| Cause | What `kubectl logs --previous` (or `describe`) shows | Fix |
+|---|---|---|
+| App error at startup: missing or wrong env var, bad config | A Python traceback / "validation error" for a setting | Fix the ConfigMap / Secret / `env:` value |
+| Dependency not reachable and the app exits instead of waiting | "connection refused" to the database | Start the dependency first; make the app retry or wait |
+| Wrong `command:` / `args:` (typo, file not in the image) | `exec: "...": executable file not found` | Fix the command, check the image contents |
+| Liveness probe keeps failing → kubelet kills it | `describe` → Events: `Liveness probe failed` | Fix the probe (path, port, `initialDelaySeconds`), see Experiment E |
+| Memory above the limit, every time | `describe` → Last State: `OOMKilled` | Raise `limits.memory` or fix the leak |
+| Writing to a read-only filesystem (`readOnlyRootFilesystem: true`) | `Read-only file system` / `Permission denied` | Write to a mounted `emptyDir` (e.g. `/tmp`) instead |
+| A one-off task (exits 0) put in a **Deployment** | Pod shows `Completed`, then restarts, then `CrashLoopBackOff` | One-off tasks belong in a **Job**, not a Deployment |
+
+Related: **`CreateContainerConfigError`**. The image is there, but the container can't even
+be created because its settings are wrong: a ConfigMap/Secret or a key in it doesn't exist,
+or `runAsNonRoot: true` with an image that runs as root. No logs either → `describe`.
+
 ---
 
 ## Step 3.2: A 3-node cluster with kind ✅
