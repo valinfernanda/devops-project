@@ -1,0 +1,23 @@
+# Defaults = the LOWEST-priority variables. Anything in inventory/group_vars or
+# "-e var=value" on the command line wins over these.
+
+base_timezone: Etc/UTC # servers log in UTC: no daylight-saving jumps, logs line up across regions
+
+base_packages:
+  - ca-certificates
+  - curl
+  - jq
+  - unattended-upgrades
+
+# Accounts allowed to log in over SSH (role ssh_hardening only lets this group in).
+base_ssh_group: ssh-users
+base_admin_users:
+  - name: ops # Ansible's own account (made by cloud-init)
+    pubkey_file: "{{ lab_ssh_key_file }}.pub"
+# Kept as a break-glass door ("multipass shell" uses it): allowed in, key untouched.
+base_breakglass_users:
+  - ubuntu
+
+# Reboot automatically when an update needs it (new kernel)? OK while building the lab;
+# on a live cluster you'd rather drain one node at a time (Step 5.8 shows "serial").
+base_reboot_if_required: true

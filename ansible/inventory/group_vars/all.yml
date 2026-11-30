@@ -1,0 +1,24 @@
+# =============================================================================
+# Variables for EVERY host (group "all"). Lowest priority of the group_vars files:
+# group_vars/k3s_cluster.yml, k3s_servers.yml, ... override what is set here.
+# =============================================================================
+
+# --- How Ansible logs in ---------------------------------------------------------
+# "ops" is the admin user cloud-init created at VM birth (lab/cloud-init.yaml).
+ansible_user: ops
+# The lab key scripts/lab-vms.sh created in WSL (private half: ~/.ssh, mode 600).
+lab_ssh_key_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/devops-lab_ed25519"
+ansible_ssh_private_key_file: "{{ lab_ssh_key_file }}"
+
+# --- The lab network -------------------------------------------------------------
+# Multipass picks the subnet, so we READ it from the VM's facts instead of hard-coding it:
+# e.g. address 10.111.71.5 + prefix 24 → "10.111.71.0/24". Used by firewall rules.
+lab_network_cidr: "{{ ansible_facts.default_ipv4.network }}/{{ ansible_facts.default_ipv4.prefix }}"
+
+# --- The k3s cluster, seen from ANY host (also from "localhost" = the control node) ---
+# The server's IP comes from the inventory (lab-ips.yml), never typed twice.
+k3s_server_ip: "{{ hostvars[groups['k3s_servers'][0]].ansible_host }}"
+k3s_api_url: "https://{{ k3s_server_ip }}:6443"
+# Admin kubeconfig on the control node: role k3s writes it, role taskapi uses it.
+# Separate file, so your kind cluster's ~/.kube/config is never touched.
+lab_kubeconfig: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kube/devops-lab-k3s.yaml"

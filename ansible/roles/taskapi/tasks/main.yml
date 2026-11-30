@@ -1,0 +1,34 @@
+# =============================================================================
+# Role "taskapi": deploy our app on the k3s cluster with Helm, then prove it answers.
+# Runs on the CONTROL node (hosts: localhost): it talks to the Kubernetes API with
+# the kubeconfig role k3s saved, exactly like you would with helm/kubectl.
+# =============================================================================
+
+- name: Install or upgrade the taskapi Helm release
+  kubernetes.core.helm:
+    kubeconfig: "{{ taskapi_kubeconfig }}"
+    name: "{{ taskapi_release }}"
+    chart_ref: "{{ taskapi_chart_path }}"
+    release_namespace: "{{ taskapi_namespace }}"
+    create_namespace: true
+    values_files: "{{ taskapi_values_files }}"
+    # wait = only report success when every pod is Ready (and the migration Job ran)
+    wait: true
+    timeout: 10m # max time for --wait (the old name "wait_timeout" is deprecated)
+    atomic: true # a failed upgrade is rolled back to the last good release by itself
+
+- name: Smoke test, GET /health through the Gateway
+  ansible.builtin.uri:
+    url: "{{ taskapi_url }}"
+    headers:
+      Host: "{{ taskapi_hostname }}"
+    status_code: 200
+    return_content: true
+  register: taskapi_health
+  retries: 12 # the route can need a few seconds after the pods are Ready
+  delay: 5
+  until: taskapi_health.status == 200
+
+- name: Show what /health answered
+  ansible.builtin.debug:
+    msg: "{{ taskapi_url }} (Host: {{ taskapi_hostname }}) → {{ taskapi_health.json }}"

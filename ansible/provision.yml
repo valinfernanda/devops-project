@@ -1,0 +1,11 @@
+# =============================================================================
+# PLAYBOOK 1/3: turn 3 fresh Ubuntu VMs into hardened, up-to-date servers.
+#   ansible-playbook provision.yml
+# =============================================================================
+- name: Provision every lab server
+  hosts: k3s_cluster
+  become: true # run tasks as root (via sudo); we log in as "ops"
+  roles:
+    - base # updates, packages, timezone, admin users, no swap
+    - ssh_hardening # keys only, no root, only the ssh-users group
+    - firewall # UFW: deny incoming except SSH + what k3s needs

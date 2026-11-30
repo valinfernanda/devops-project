@@ -1,0 +1,11 @@
+# ansible-lint settings (runs in CI and in scripts/ci-local.sh).
+# "production" = the strictest built-in rule set: FQCN module names (ansible.builtin.copy,
+# not copy), named tasks, explicit file modes, no "command" when a module exists, ...
+profile: production
+
+# Generated per laptop, never committed (scripts/lab-vms.sh writes it).
+exclude_paths:
+  - inventory/lab-ips.yml
+
+# Fail the run on warnings too: a warning today is a broken run after the next upgrade.
+strict: true

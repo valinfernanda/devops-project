@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# The cluster's front door: same name ("main") as on kind (k8s/platform/gateway.yaml),
+# so app charts only change the namespace in their values file.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: main
+  namespace: kube-system
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: web
+      protocol: HTTP
+      # Traefik's "web" entrypoint listens on 8000 INSIDE its pod; its Service maps
+      # port 80 on every node to it. A Traefik Gateway listener must use 8000.
+      port: 8000
+      allowedRoutes:
+        namespaces:
+          from: All # HTTPRoutes from any namespace (taskapi lives in its own)

@@ -1,0 +1,2 @@
+# Variables only for the worker nodes.
+k3s_role: agent

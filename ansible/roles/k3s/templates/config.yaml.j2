@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+# k3s reads this file at start: every key = one command-line flag ("node-ip" = --node-ip).
+# Reference: https://docs.k3s.io/cli/{{ k3s_role }}
+node-ip: {{ k3s_node_ip }}
+{% if k3s_role == 'server' %}
+advertise-address: {{ k3s_node_ip }}
+# Names/IPs the API server's TLS certificate is valid for (kubectl connects to this IP).
+tls-san:
+  - {{ k3s_node_ip }}
+cluster-cidr: {{ k3s_cluster_cidr }}
+service-cidr: {{ k3s_service_cidr }}
+# Admin kubeconfig readable by root only (the default 0644-ish would leak cluster-admin).
+write-kubeconfig-mode: "0600"
+# Encrypt Secrets inside the datastore (they're only base64 otherwise).
+secrets-encryption: true
+{% if k3s_server_taints | length > 0 %}
+node-taint:
+{% for taint in k3s_server_taints %}
+  - {{ taint }}
+{% endfor %}
+{% endif %}
+{% else %}
+server: {{ k3s_api_url }}
+token: {{ k3s_join_token }}
+{% endif %}

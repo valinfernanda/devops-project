@@ -1,0 +1,47 @@
+# =============================================================================
+# Role "ssh_hardening": lock SSH down WITHOUT locking ourselves out.
+# Safety nets: (1) refuse to continue if our own user isn't in the allowed group,
+# (2) sshd validates the new file before it's installed, (3) sshd is restarted by a
+# handler (open sessions survive a restart), (4) the final check reads sshd's
+# EFFECTIVE settings ("sshd -T"), not just our file.
+# =============================================================================
+
+- name: Read the groups of the user Ansible logs in with
+  ansible.builtin.command: id -nG {{ ansible_user }}
+  register: ssh_hardening_my_groups
+  changed_when: false
+
+- name: Refuse to continue if that user would be locked out by AllowGroups
+  ansible.builtin.assert:
+    that: ssh_hardening_allow_group in ssh_hardening_my_groups.stdout.split()
+    fail_msg: >-
+      {{ ansible_user }} is not in group {{ ssh_hardening_allow_group }}: hardening now would lock
+      Ansible out. Run role "base" first (it adds the admin users to that group).
+    quiet: true
+
+- name: Install the hardening drop-in (validated by sshd before it's put in place)
+  ansible.builtin.template:
+    src: 00-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Restart sshd
+
+- name: Apply a changed SSH config now (not at the end of the play)
+  ansible.builtin.meta: flush_handlers
+
+- name: Read the settings sshd really uses (all files merged)
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: ssh_hardening_effective
+  changed_when: false
+
+- name: Prove the effective settings are the hardened ones
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in ssh_hardening_effective.stdout_lines"
+      - "'passwordauthentication no' in ssh_hardening_effective.stdout_lines"
+      - "'kbdinteractiveauthentication no' in ssh_hardening_effective.stdout_lines"
+      - "('allowgroups ' ~ ssh_hardening_allow_group) in ssh_hardening_effective.stdout_lines"
+    quiet: true

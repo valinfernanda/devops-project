@@ -1,0 +1,11 @@
+# =============================================================================
+# PLAYBOOK 3/3: deploy taskapi (helm/taskapi) on the k3s cluster.
+#   ansible-playbook deploy-app.yml
+# Runs on the control node itself: no SSH, it talks to the Kubernetes API.
+# =============================================================================
+- name: Deploy the app with Helm
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - taskapi

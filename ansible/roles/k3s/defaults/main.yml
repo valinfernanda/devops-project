@@ -1,0 +1,21 @@
+# k3s_version, k3s_sha256, k3s_api_url, CIDRs: set in inventory/group_vars/k3s_cluster.yml.
+# k3s_role (server | agent): set in group_vars/k3s_servers.yml / k3s_agents.yml.
+
+# The IP this node announces to the cluster. Multipass VMs have ONE network card,
+# but on machines with several (Vagrant/VirtualBox: NAT + host-only) k3s would pick
+# the wrong one, so we always say it explicitly.
+k3s_node_ip: "{{ ansible_host }}"
+
+k3s_server_taints: []
+
+# systemd service name: "k3s" on servers, "k3s-agent" on agents (same as the install script).
+k3s_service: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+
+# Where role k3s copies the cluster's admin kubeconfig on the CONTROL node
+k3s_kubeconfig_local: "{{ lab_kubeconfig }}"
+k3s_context_name: devops-lab-k3s
+
+# Installed paths (same as the official install script, so the k3s docs still apply).
+k3s_bin: /usr/local/bin/k3s
+k3s_config_dir: /etc/rancher/k3s
+k3s_manifests_dir: /var/lib/rancher/k3s/server/manifests
