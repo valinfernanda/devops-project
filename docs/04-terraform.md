@@ -2018,9 +2018,9 @@ It is **not required yet**: the `protect-main` ruleset (Step 2.11) only knows th
 
 ✅ Verify (no sign-in needed):
 ```bash
-curl -s https://api.github.com/repos/valinfernanda/devops-project/rules/branches/main | grep -o '"context":"[^"]*"'
+curl -s https://api.github.com/repos/valinfernanda/devops-project/rules/branches/main | grep -o '"context": "[^"]*"'
 ```
-should list 8 contexts, including `"context":"Terraform (fmt, validate, tflint, Trivy)"`.
+should list 8 contexts, including `"context": "Terraform (fmt, validate, tflint, Trivy)"` (GitHub puts a space after the colon; see docs/05 Step 5.9).
 
 > 🧯 If you get stuck: the check name must match **exactly** (it's the job's `name:`). If you rename the job
 > later, the ruleset keeps waiting for the old name and **every PR stays blocked** ("Expected — Waiting for

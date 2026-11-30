@@ -2,7 +2,7 @@
 
 Every technical term used in this project, in plain English, with where it first appears.
 Also: **HB** = [github-handbook](github-handbook.md).
-Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **Git** = [git-github-basics](git-github-basics.md).
+Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **Git** = [git-github-basics](git-github-basics.md).
 Updated every phase.
 
 ---
@@ -44,6 +44,23 @@ Updated every phase.
 | **CRD** (CustomResourceDefinition) | Adds a new object type to Kubernetes (e.g. `Gateway`); objects of that type can only exist after the CRD is installed | P3 3.7, P4 4.7 |
 | **Data source** (Terraform) | Something Terraform only reads, never creates (`data "terraform_remote_state" …`) | P4 4.1 |
 | **Declarative vs imperative** | Declarative = describe WHAT should exist (Terraform, Kubernetes YAML); imperative = list the steps HOW (a bash script) | P4 4.1 |
+| **Agent** (k3s) | A k3s worker node: runs pods, joins the server with a token | P5 5.6 |
+| **Agentless** (Ansible) | Nothing to install on managed hosts: Ansible only needs SSH + Python there | P5 5.1 |
+| **Ansible** | Tool that configures machines over SSH from YAML playbooks, idempotently | P5 5.1 |
+| **ansible-core** vs **ansible** | `ansible-core` = the engine (what we pin); `ansible` = a big bundle of engine + many collections (what the apt PPA installs) | P5 5.3 |
+| **ansible-lint** | Linter for playbooks/roles; `production` = its strictest profile | P5 5.9 |
+| **`assert`** (Ansible) | A task that fails the run unless a condition is true; our safety nets | P5 5.5 |
+| **Auto-deploying manifests** (k3s) | YAML files in `/var/lib/rancher/k3s/server/manifests/` that k3s applies by itself | P5 5.6 |
+| **`become`** (Ansible) | Run a task as root via `sudo` | P5 5.1 |
+| **Break-glass access** | A spare way in for emergencies (here: the `ubuntu` user + `multipass shell`) | P5 5.2 |
+| **Bridge** (network) | A virtual switch connecting VMs to each other and to the host (`mpqemubrzone1`) | P5 5.2 |
+| **Check mode** (`--check`) | Ansible dry run: report what would change, change nothing; `command` tasks are skipped unless `check_mode: false` | P5 5.8 |
+| **CIDR** | A network written as address/prefix, e.g. `10.97.0.0/24` = 256 addresses `10.97.0.0`–`10.97.0.255` | P5 5.4 |
+| **Cloud image** | A ready-to-boot OS disk image, the same one clouds start VMs from | P5 5.2 |
+| **cloud-init** | Program in cloud images that applies "user data" (users, keys, packages) once at first boot | P5 5.2 |
+| **Collection** (Ansible) | A package of modules/roles from Ansible Galaxy, e.g. `community.general` | P5 5.1 |
+| **Control node** | The machine that runs Ansible (our WSL virtualenv) | P5 5.1 |
+| **CRLF / LF** | Windows vs Linux line endings; `\r` (CR) breaks bash scripts (`$'\r': command not found`) | P5 5.2 |
 
 ## D–H
 
@@ -92,6 +109,20 @@ Updated every phase.
 | **`dynamic` block** | Terraform loop that writes N nested blocks (our N worker `node { }` blocks) | P4 4.4 |
 | **`for_each`** | Create one copy of a resource per item of a map/set, keyed by name (stable, unlike `count`) | P4 4.6 |
 | **HCL** | HashiCorp Configuration Language: the syntax of `.tf` files | P4 4.1 |
+| **deadsnakes PPA** | Ubuntu package source with newer Python versions (`python3.13`) next to the system one | P5 5.3 |
+| **`delegate_to`** (Ansible) | Run this task on another host on behalf of the current one (e.g. on `localhost`) | P5 5.6 |
+| **`--diff`** (Ansible) | Show the line-by-line changes of every file Ansible changes (or would change) | P5 5.5 |
+| **ed25519** | Modern SSH key type: short, fast, secure | P5 5.2 |
+| **Execution environment** (Ansible) | A container image with ansible-core + collections + dependencies; ours = the CI "checks image" | P5 5.3 |
+| **Facts** (Ansible) | What Ansible discovers about a host before the tasks (OS, IPs, RAM): `ansible_facts.*` | P5 5.1 |
+| **flannel / VXLAN** | k3s's pod network; VXLAN wraps pod-to-pod traffic between nodes in UDP (port 8472) | P5 5.5 |
+| **`flush_handlers`** | Run the notified handlers NOW instead of at the end of the play | P5 5.5 |
+| **Group vars** (`group_vars/`) | Variables for every host of an inventory group | P5 5.4 |
+| **Handler** (Ansible) | A task that runs only when notified (e.g. restart sshd after its config changed), once | P5 5.1 |
+| **HelmChartConfig** (k3s) | k3s object that passes extra values to a chart k3s installs itself (Traefik) | P5 5.6 |
+| **Host key / known_hosts** | A server's SSH identity, and the file where your SSH client remembers it | P5 5.2 |
+| **Hypervisor** | Software that runs virtual machines (KVM, Hyper-V, VirtualBox, VMware) | P5 5.1 |
+| **Hyper-V** (Phase 5) | Owns the CPU's virtualization on a PC with WSL2/Docker, so VirtualBox must run on top of it (slow, "NEM" mode) | P5 5.2 |
 
 ## I–N
 
@@ -128,6 +159,18 @@ Updated every phase.
 | **Layer** (Terraform) | A root module with its own state; ours: `cluster` → `platform`, applied in order | P4 4.2 |
 | **Lock file** (`.terraform.lock.hcl`) | Exact provider versions + hashes, committed so every machine downloads the same build | P4 4.3 |
 | **Module** (Terraform) | A folder of `.tf` files. Root module = where you run Terraform; child module = called with `module "x" { source = … }` | P4 4.1, 4.6 |
+| **Inventory** (Ansible) | The list of hosts and groups Ansible works on (`ansible/inventory/`) | P5 5.1 |
+| **k3s** | A small, certified Kubernetes in one binary; server + agent nodes | P5 5.6 |
+| **KVM** | Linux's built-in hypervisor (`/dev/kvm`); Multipass uses it through QEMU | P5 5.1 |
+| **local-path** (StorageClass) | k3s's default storage: a folder on the node's disk (data tied to that node) | P5 5.7 |
+| **Managed node** (Ansible) | A host Ansible configures (our 3 VMs) | P5 5.1 |
+| **Management network** | The only network allowed to reach admin ports (SSH): VPN, bastion, or here the lab bridge | P5 5.5 |
+| **Module** (Ansible) | One idempotent unit of work run on a host, e.g. `ansible.builtin.apt` | P5 5.1 |
+| **Multipass** | Canonical's tool to create Ubuntu VMs with one command; on Linux it uses QEMU + KVM | P5 5.2 |
+| **Nested virtualization** | A VM (WSL2) that may run VMs itself | P5 5.2 |
+| **NEM / WHP** | VirtualBox's mode for running on top of Hyper-V (Windows Hypervisor Platform); very slow on our AMD laptop | P5 5.2 |
+| **`no_log`** (Ansible) | Hide a task's values from output and logs (tokens, keys) | P5 5.6 |
+| **Node token / join token** (k3s) | The secret an agent uses to join the server; read at run time, never stored | P5 5.6 |
 
 ## O–R
 
@@ -169,6 +212,12 @@ Updated every phase.
 | **Remote state** (`terraform_remote_state`) | Reading another layer's outputs from its state file | P4 4.7 |
 | **Replace** (`-/+`) | A change that can't be made in place: Terraform deletes and recreates the resource | P4 4.9 |
 | **Resource** (Terraform) | One thing Terraform creates and owns, e.g. `kind_cluster.this` | P4 4.1 |
+| **Play / Playbook** | Play = "on these hosts, run these roles/tasks"; playbook = a YAML file of plays | P5 5.1 |
+| **Pod eviction** (node lost) | When a node is unreachable, its pods are moved after a toleration timeout (~5 min by default) | P5 5.8 |
+| **QEMU** | The machine emulator that, with KVM, runs our VMs | P5 5.2 |
+| **Race condition** | A bug that depends on timing: it only appears when two things happen in an unlucky order (our app deploy vs k3s's background CRD install) | P5 5.8 D |
+| **Rate limiting** (`ufw limit`) | Refuse an IP after too many new connections in a short time; locked us out once | P5 5.5 |
+| **Role** (Ansible) | A reusable folder (tasks, defaults, templates, handlers) for one job, e.g. `firewall` | P5 5.1 |
 
 ## S–Z
 
@@ -214,3 +263,17 @@ Updated every phase.
 | **Trivy config** | Trivy's misconfiguration scanner for IaC (Terraform, Helm, Kubernetes YAML, Dockerfiles) | P4 4.10 |
 | **Validation** (Terraform variable) | A rule checked at plan time that rejects bad input values | P4 4.4 |
 | **Variable** (Terraform) | An input of a module (`var.cluster_name`), set by default, tfvars file, `-var` or `TF_VAR_…` | P4 4.4 |
+| **Server** (k3s) | A k3s node running the control plane + datastore | P5 5.6 |
+| **ServiceLB** (k3s) | k3s's simple LoadBalancer: every node's IP forwards ports 80/443 to Traefik | P5 5.6 |
+| **Single point of failure (SPOF)** | One component whose loss stops everything (our 1-replica Traefik, Experiment C) | P5 5.8 |
+| **snap** | Ubuntu's sandboxed packages; a snap can't read `/tmp` or `/mnt/c` | P5 5.2 |
+| **`sshd -T`** | Prints the SSH server's effective settings (all config files merged) | P5 5.5 |
+| **SSH hardening** | Keys only, no root, few attempts, only an allowed group may log in | P5 5.5 |
+| **systemd unit** | The file describing how Linux starts/stops/restarts a service (`k3s.service`) | P5 5.6 |
+| **Taint / toleration** | Taint = "no pods here unless they tolerate it"; our server has `CriticalAddonsOnly` | P5 5.6 |
+| **TOFU** (trust on first use) | Accept a server's SSH key the first time, refuse if it changes (`accept-new`) | P5 5.2 |
+| **Traefik** | k3s's built-in reverse proxy / ingress; here it implements our Gateway `main` | P5 5.6 |
+| **UFW** | Uncomplicated FireWall: Ubuntu's simple front-end to the kernel firewall | P5 5.5 |
+| **Unattended upgrades** | Ubuntu's automatic daily security updates (we forbid automatic reboots) | P5 5.5 |
+| **Virtual machine (VM)** | A whole computer simulated in software, with its own kernel | P5 5.1 |
+
