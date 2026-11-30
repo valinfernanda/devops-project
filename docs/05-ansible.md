@@ -1963,6 +1963,20 @@ playbook: site.yml
 Ansible checks passed locally.
 ```
 
+The **full** `bash scripts/ci-local.sh` (30 Nov 2026): steps 1–3 and 5–10 passed (12 tests, Trivy 0 findings,
+Terraform and Ansible checks green). Step 4 (gitleaks over **all** local branches) still reports the one finding
+Phase 4 already explained (docs/04, Step 4.10): commit `b7991c1` on the old **local** branch `phase-3-kubernetes`,
+which is not on GitHub. Scanning only this phase's commits, the way CI scans a PR, is clean:
+
+```bash
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --no-banner --redact --log-opts="origin/main..feat/phase5-ansible"
+```
+```text
+INF 6 commits scanned.
+INF scanned ~184683 bytes (184.68 KB) in 4.82s
+INF no leaks found
+```
+
 The two `DEPRECATION WARNING`s are **not** about our code: ansible-lint loads every plugin of ansible-core to know
 them, and ansible-core 2.22 announces it will drop two of its own output plugins (`oneline`, `tree`) in 2.23. We
 use neither. We leave deprecation warnings **on**: one day one of them will be about our code (like `wait_timeout`
