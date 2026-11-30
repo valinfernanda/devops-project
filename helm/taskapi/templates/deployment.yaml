@@ -42,6 +42,11 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "taskapi.selectorLabels" . | nindent 14 }}
+          # Count only pods of the SAME version (ReplicaSet). Without it, during a rolling
+          # update the old pods still count, and both new pods can land on one node
+          # (seen on k3s, docs/05 Step 5.8 C).
+          matchLabelKeys:
+            - pod-template-hash
       containers:
         - name: api
           image: {{ include "taskapi.image" . }}

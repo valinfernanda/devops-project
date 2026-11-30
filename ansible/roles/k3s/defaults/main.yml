@@ -8,10 +8,13 @@ k3s_node_ip: "{{ ansible_host }}"
 
 k3s_server_taints: []
 
+# Traefik (the cluster's front door) replicas, spread over different nodes.
+k3s_traefik_replicas: 2
+
 # systemd service name: "k3s" on servers, "k3s-agent" on agents (same as the install script).
 k3s_service: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
 
-# Where role k3s copies the cluster's admin kubeconfig on the CONTROL node
+# Where role k3s copies the cluster's admin kubeconfig on the CONTROL node.
 k3s_kubeconfig_local: "{{ lab_kubeconfig }}"
 k3s_context_name: devops-lab-k3s
 

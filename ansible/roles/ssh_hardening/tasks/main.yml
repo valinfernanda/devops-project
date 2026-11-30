@@ -10,6 +10,9 @@
   ansible.builtin.command: id -nG {{ ansible_user }}
   register: ssh_hardening_my_groups
   changed_when: false
+  # Read-only, so run it even in a dry run (--check). Without this, --check SKIPS
+  # commands, stdout is empty and the guard below fails (docs/05, Experiment B).
+  check_mode: false
 
 - name: Refuse to continue if that user would be locked out by AllowGroups
   ansible.builtin.assert:
@@ -36,8 +39,12 @@
   ansible.builtin.command: /usr/sbin/sshd -T
   register: ssh_hardening_effective
   changed_when: false
+  check_mode: false
 
+# In a dry run nothing was really changed, so drift would (rightly) still be there:
+# the --diff output above is the report. The proof only makes sense after a real run.
 - name: Prove the effective settings are the hardened ones
+  when: not ansible_check_mode
   ansible.builtin.assert:
     that:
       - "'permitrootlogin no' in ssh_hardening_effective.stdout_lines"
