@@ -1188,6 +1188,102 @@ after +100s   cpu: 4%/50%      2     ← back to minReplicas
 > `kubectl apply` of that file resets to 2. The Helm chart omits `replicas` when autoscaling is on (Step 3.9).
 
 ---
+
+## 🗺️ Quick path: from GHCR to a running app with plain kubectl (no Helm)
+
+Steps 3.2 → 3.7 are the "manual" way: plain YAML files + `kubectl`, no Helm for our app. They are long because
+they explain every concept. This section is the **same path as one checklist**, for when you just want the app
+running again (or want to do it for your own project). Each row links to the full step.
+
+### Who does what
+
+```
+git push ──► GitHub stores the code
+                │
+                ▼
+         CI (job "build", push to main only) ──► image in GHCR: ghcr.io/valinfernanda/taskapi:sha-<commit>
+                                                        │
+YOU, on the laptop (Ubuntu terminal):                   │ Kubernetes downloads it itself
+kubectl create secret … / kubectl apply -f … ──► cluster ┘ when a pod starts (the "image:" line in the YAML)
+```
+
+- Pushing to GitHub does **not** change the cluster. The cluster only changes when you run `kubectl` (or Helm).
+- You never `docker pull` the image yourself: the YAML only holds its address, the nodes download it.
+  The package is **Public**, so no registry login (`imagePullSecrets`) is needed.
+
+### The checklist (inside Ubuntu, in the project folder)
+
+| # | Command | What it does | Full step |
+|---|---|---|---|
+| 1 | `kind create cluster --config k8s/kind-cluster.yaml` | Creates the 3-node cluster (3 Docker containers) | [3.2](#step-32-a-3-node-cluster-with-kind-) |
+| 2 | `kubectl apply -f k8s/manifests/00-namespace.yaml -f k8s/manifests/10-configmap.yaml` | Namespace `taskapi` + non-secret settings | [3.3](#step-33-namespace--configmap--secret-) |
+| 3 | `kubectl -n taskapi create secret generic taskapi-db --from-literal=password="$(openssl rand -hex 24)"` | The password. **Not in Git**, so it's a command, not a file | [3.3](#step-33-namespace--configmap--secret-) |
+| 4 | `kubectl apply -f k8s/manifests/20-postgres.yaml`<br>`kubectl -n taskapi rollout status statefulset/postgres --timeout=180s` | Database (StatefulSet + its own disk), then wait until it's ready | [3.4](#step-34-postgresql-statefulset--its-own-disk-) |
+| 5 | `kubectl apply -f k8s/manifests/30-migrate-job.yaml`<br>`kubectl -n taskapi wait --for=condition=complete job/taskapi-migrate --timeout=240s` | Creates the tables (Job, runs once). **First image pull from GHCR** | [3.5](#step-35-migrations-as-a-job-) |
+| 6 | `kubectl apply -f k8s/manifests/40-api.yaml`<br>`kubectl -n taskapi rollout status deployment/taskapi --timeout=180s` | The API (Deployment + Service), same image | [3.6](#step-36-the-api-deployment--service--probes-) |
+| 7 | `helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system --create-namespace --wait --timeout 5m` | Installs Envoy Gateway (the front-door software) | [3.7](#step-37-the-front-door-gateway-api-with-envoy-gateway-) |
+| 8 | `kubectl apply -f k8s/platform/gateway.yaml`<br>`kubectl -n envoy-gateway-system wait --for=condition=Programmed gateway/main --timeout=180s` | The shared Gateway `main` | [3.7](#step-37-the-front-door-gateway-api-with-envoy-gateway-) |
+| 9 | `kubectl apply -f k8s/manifests/50-httproute.yaml` | Route `taskapi.localhost` → Service `taskapi` | [3.7](#step-37-the-front-door-gateway-api-with-envoy-gateway-) |
+| 10 | `curl -s http://taskapi.localhost:8090/health` | ✅ `{"status":"ok","version":"sha-2273a31"}` | [3.7](#step-37-the-front-door-gateway-api-with-envoy-gateway-) |
+
+> 💡 Row 7 uses Helm, but only to install **Envoy Gateway**, a third-party tool (that's how its makers ship it).
+> **Our app** (rows 2–6 and 9) uses no Helm at all: just our own YAML files.
+>
+> The order matters: the Secret (3) must exist before any pod that reads it (4, 5, 6), or those pods get
+> `CreateContainerConfigError`. The database (4) must be ready before the migration (5).
+>
+> Throw it all away: `kubectl delete namespace taskapi` (app, Secret and disk) or
+> `kind delete cluster --name devops-lab` (everything).
+
+### Checking GHCR: which versions exist, which is the newest, which one runs
+
+| I want to know… | How |
+|---|---|
+| All versions (tags) and when they were pushed | GitHub → the repo page → **Packages** (right column) → **taskapi**. Each build is listed with its tags (`sha-…`, `main`) and date. Screenshot: [docs/02-ci.md](02-ci.md) |
+| The newest version | CI builds an image on every push to main, tagged `sha-` + the first 7 characters of the commit. So: `git fetch && git log --oneline -1 origin/main` → e.g. `14b696a …` → newest image is `sha-14b696a` (once that CI run is green) |
+| Does a tag really exist? | `docker buildx imagetools inspect ghcr.io/valinfernanda/taskapi:sha-14b696a` → prints its digest, or `not found` |
+| Which version runs in the cluster | `kubectl -n taskapi get deploy taskapi -o wide` (column IMAGES), or `curl -s http://taskapi.localhost:8090/health` (field `version`) |
+
+> ⚠️ The cluster does **not** follow GHCR automatically. A new image in GHCR changes nothing until you change
+> the tag in the YAML and apply it. That's on purpose: you always know exactly what runs, and can go back.
+
+### Switching to a newer image (no Helm)
+
+1. Pick the tag (table above), e.g. `sha-14b696a`.
+2. In [`40-api.yaml`](../k8s/manifests/40-api.yaml), change `image: …:sha-2273a31` **and** `APP_VERSION: "sha-2273a31"`.
+   In [`30-migrate-job.yaml`](../k8s/manifests/30-migrate-job.yaml), change `image:` too.
+3. Run the migration first (new code may need new tables). A Job can't be changed, so delete it and create it again:
+   ```bash
+   kubectl -n taskapi delete job taskapi-migrate --ignore-not-found
+   kubectl apply -f k8s/manifests/30-migrate-job.yaml
+   kubectl -n taskapi wait --for=condition=complete job/taskapi-migrate --timeout=240s
+   ```
+4. Then the API. A Deployment *can* be changed: `apply` starts a rolling update by itself:
+   ```bash
+   kubectl apply -f k8s/manifests/40-api.yaml
+   kubectl -n taskapi rollout status deployment/taskapi --timeout=180s
+   curl -s http://taskapi.localhost:8090/health        # "version" shows the new tag
+   ```
+5. Something wrong? `kubectl -n taskapi rollout undo deployment/taskapi` goes back to the previous version
+   (Experiment D). It changes the cluster only, not the file: put the old tag back in the YAML too, so the
+   file stays the truth.
+
+### Without Helm vs with Helm (why Step 3.9 exists)
+
+| | Plain YAML + kubectl (this path) | Helm chart (Step 3.9) |
+|---|---|---|
+| Install | ~8 commands, in the right order | `helm upgrade --install …` (one command) |
+| New image version | Edit 2 files, delete + re-apply the Job, apply the Deployment | `helm upgrade … --set image.tag=sha-…` |
+| Dev + prod | Copy all files and edit them | One chart + `values-dev.yaml` / `values-prod.yaml` |
+| Migration on every upgrade | By hand (delete the Job first) | Automatic (a Helm **hook**) |
+| Rollback | Per object (`kubectl rollout undo`) | `helm rollback taskapi <revision>`: everything at once |
+| History | None | `helm history` |
+| Good for | Small projects, one environment, learning the objects | Real apps with several environments and frequent releases |
+
+Helm doesn't replace these YAML files: it **wraps the same objects** in templates, so you can install, upgrade and
+roll back the whole app as one unit.
+
+---
 ## Step 3.9: The same app as a Helm chart (dev + prod) ✅
 
 ### 🎯 Objective
