@@ -6,6 +6,8 @@
 
 **Status:** ✅ done (20 Nov 2026)
 
+> ⌨️ **Just the commands?** Start / check / stop in one page: [01-commands.md](01-commands.md)
+
 **Legend:** ✅ done · ⏳ waiting · ⚠️ problem found · 👤 you must do this · 🧪 experiment
 
 ---

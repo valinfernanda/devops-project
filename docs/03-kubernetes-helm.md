@@ -7,6 +7,8 @@
 
 **Status:** ✅ done (24 Nov 2026)
 
+> ⌨️ **Just the commands?** Start / check / stop in one page: [03-commands.md](03-commands.md)
+
 **Legend:** ✅ done · ⚠️ problem found · 👤 you must do this · 🧪 experiment
 
 > New words (Pod, Deployment, Service, PVC, HPA, Gateway…) are all in the [glossary](glossary.md).
