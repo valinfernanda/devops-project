@@ -35,6 +35,11 @@ spec:
       selfHeal: true
     syncOptions:
       - FailOnSharedResource=true
+      # The chart's CRDs (prometheuses, alertmanagers…) are bigger than 256 KB. Normal (client-side)
+      # apply copies every object into the annotation kubectl.kubernetes.io/last-applied-configuration,
+      # and annotations are capped at 256 KB → "metadata.annotations: Too long". Server-side apply
+      # keeps no such copy (the API server tracks field owners itself). docs/07, Step 7.4.
+      - ServerSideApply=true
     retry:
       limit: 5
       backoff: { duration: 10s, factor: 2, maxDuration: 3m }
