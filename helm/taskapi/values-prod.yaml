@@ -9,8 +9,13 @@ app:
 httpRoute:
   hostname: taskapi.localhost
 resources:
-  requests: { cpu: 200m, memory: 192Mi }
-  limits: { memory: 384Mi }
+  # Block style (not "{ cpu: 200m, … }") on purpose: CI/promote.sh edit this file with yq,
+  # which rewrites flow-style maps; block style stays byte-for-byte the same (Step 6.8).
+  requests:
+    cpu: 200m
+    memory: 192Mi
+  limits:
+    memory: 384Mi
 autoscaling:
   enabled: true
   minReplicas: 3
