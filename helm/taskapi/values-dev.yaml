@@ -3,7 +3,7 @@
 image:
   # The version running in dev. Since Phase 6 Git decides what runs: change this line
   # (CI does it after every push to main, Step 6.7) and Argo CD deploys it.
-  tag: sha-2273a31
+  tag: sha-98895cb
 replicaCount: 1
 app:
   logLevel: debug
