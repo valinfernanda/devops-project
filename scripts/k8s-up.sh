@@ -9,6 +9,10 @@
 #
 # Every step is explained in docs/03-kubernetes-helm.md. This script only chains them.
 # Safe to re-run: each step skips or upgrades what already exists.
+#
+# ⚠️ Phase 3 only. Since Phase 6 the cluster is built by Terraform and the app is deployed
+# by Argo CD (docs/06-argocd.md). Don't run step 5 against a cluster where Argo CD manages
+# taskapi: two tools would fight over the same objects.
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."

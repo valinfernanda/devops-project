@@ -17,7 +17,7 @@ spec:
 
   source:
     repoURL: https://github.com/valinfernanda/devops-project.git
-    targetRevision: feat/phase6-argocd # TEMPORARY while testing the branch (Step 6.4) → "main" before merging
+    targetRevision: main # the protected branch: only reviewed, CI-green commits get deployed
     path: helm/taskapi
     helm:
       releaseName: taskapi # same name as the old "helm install taskapi", so every object keeps its name
