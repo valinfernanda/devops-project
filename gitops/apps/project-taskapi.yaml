@@ -1,0 +1,41 @@
+# =============================================================================
+# AppProject "taskapi": the fence around everything Argo CD deploys for this app.
+# An Application in this project can ONLY:
+#   - read manifests from this one Git repository
+#   - deploy into the namespaces taskapi-dev and taskapi-prod of this cluster
+#   - create namespaced objects (Deployment, Service, Secret…), never cluster-wide ones
+# So a mistake (or a malicious PR) in the chart can't create a ClusterRole, a CRD or a
+# namespace, or deploy into argocd / kube-system. Namespaces belong to the platform
+# (Terraform creates them with their Pod Security labels).
+# Explained in docs/06-argocd.md, Step 6.3.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taskapi
+  namespace: argocd
+  annotations:
+    # Sync wave -1: the root app creates the project BEFORE the Applications that use it
+    # (lower waves first). Otherwise the first sync can fail with "project not found".
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Task API (dev + prod). Deployed from helm/taskapi in this repo.
+
+  sourceRepos:
+    - https://github.com/valinfernanda/devops-project.git
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: taskapi-dev
+    - server: https://kubernetes.default.svc
+      namespace: taskapi-prod
+
+  # Cluster-scoped kinds allowed: none (empty list = deny all).
+  clusterResourceWhitelist: []
+
+  # Namespaced kinds NOT allowed: quotas/limits are set by the platform, not by the app.
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange

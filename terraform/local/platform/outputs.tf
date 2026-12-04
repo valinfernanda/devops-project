@@ -14,10 +14,12 @@ output "app_namespaces" {
 }
 
 output "next_steps" {
-  description = "Commands to deploy the app on top (owned by the app pipeline, not Terraform)."
+  description = "What to do next. Since Phase 6 the apps are deployed by Argo CD from Git, not by hand."
   value       = <<-EOT
     kubectl config use-context ${local.cluster.kubectl_context}
-    helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --wait
+    kubectl -n argocd get applications          # root, taskapi-dev, taskapi-prod (wait ~1-2 min)
+    Argo CD UI: ${replace(local.cluster.gateway_url_hint, "<hostname>.localhost", "argocd.localhost")}  (user: admin)
+    password:   kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
     curl ${replace(local.cluster.gateway_url_hint, "<hostname>", "taskapi-dev")}/health
   EOT
 }

@@ -9,6 +9,10 @@
 # Apps (the taskapi Helm releases) are NOT here on purpose: the platform team owns
 # the cluster's shared parts; app releases change many times a day and are deployed
 # by the app pipeline (Phase 3: helm by hand, Phase 6: ArgoCD). See Step 4.2.
+#
+# Phase 6 adds Argo CD itself (platform software) + ONE root Application. From then
+# on the apps are deployed from Git (gitops/apps), never from this file.
+# See docs/06-argocd.md, Step 6.2.
 # =============================================================================
 
 module "platform" {
@@ -24,4 +28,12 @@ module "platform" {
   metrics_server_insecure_tls = true
 
   app_namespaces = var.app_namespaces
+
+  # Phase 6: GitOps.
+  install_argocd            = true
+  argocd_chart_version      = "10.20.4" # Argo CD v3.6.4
+  argocd_apps_chart_version = "2.0.10"
+  argocd_hostname           = "argocd.localhost" # http://argocd.localhost:8090 (same front door as the app)
+  gitops_repo_url           = var.gitops_repo_url
+  gitops_revision           = var.gitops_revision
 }
