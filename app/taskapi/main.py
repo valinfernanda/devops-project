@@ -3,6 +3,7 @@
 Operational endpoints (used by Docker, Kubernetes, and monitoring):
     GET /health  liveness:  "is the process alive?"     (never checks dependencies)
     GET /ready   readiness: "can it serve traffic now?"  (checks the database)
+    GET /metrics Prometheus metrics, on a SEPARATE port (9000), see metrics.py
 
 Business endpoints:
     GET    /tasks         list tasks
@@ -13,6 +14,7 @@ Business endpoints:
 """
 
 import logging
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import check_database, get_session
+from .metrics import record_request, start_metrics_server
 from .models import Task
 from .schemas import TaskCreate, TaskOut, TaskUpdate
 
@@ -33,7 +36,16 @@ logging.basicConfig(
 )
 log = logging.getLogger("taskapi")
 
-app = FastAPI(title="Task API", version=settings.version)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Runs once when the server starts (before the first request)."""
+    start_metrics_server(settings.metrics_port, settings.version)
+    yield
+
+
+app = FastAPI(title="Task API", version=settings.version, lifespan=lifespan)
+app.middleware("http")(record_request)  # count + time every request (metrics.py)
 
 SessionDep = Annotated[Session, Depends(get_session)]
 

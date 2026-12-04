@@ -6,3 +6,5 @@ sqlalchemy
 psycopg[binary]
 alembic
 pydantic-settings
+# Phase 7: exposes /metrics for Prometheus (counters, histograms)
+prometheus-client

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://taskapi:taskapi@localhost:5432/taskapi"
     version: str = "dev"
     log_level: str = "info"
+    # Port of the Prometheus /metrics endpoint (Phase 7). 0 = don't start it.
+    metrics_port: int = 9000
 
 
 @lru_cache

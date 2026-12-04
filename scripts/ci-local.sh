@@ -98,7 +98,7 @@ step "5/11 Trivy dependency scan"
 $TRIVY -v "$PWD:/src" "$TRIVY_IMAGE" fs --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/app
 
 step "6/11 Unit + integration tests (own throwaway database)"
-docker compose run --rm tests
+docker compose run --build --rm tests   # --build: never test a stale image (real problem, docs/07 Step 7.2)
 docker compose rm -sf test-db >/dev/null 2>&1
 
 step "7/11 Build runtime image"
