@@ -630,6 +630,95 @@ Think of a building:
 - 🛎️ **Envoy pod** = the receptionist at that door. The manager puts it there when it reads the Gateway.
 - 📋 **HTTPRoute** = the receptionist's list of directions: "a guest asking for `taskapi.localhost` → Service `taskapi`".
 
+#### What `helm install eg` brings, and where it comes from
+
+**Kubernetes has a dictionary.** Out of the box it knows words like `Pod`, `Deployment`, `Service`, `ConfigMap`,
+`Secret`. On every `kubectl apply` it checks the `kind:` of your YAML against that dictionary:
+
+- `kind: Deployment` → known word → stored ✅
+- `kind: Gateway` on a fresh cluster → unknown word → `error: no matches for kind "Gateway"` ❌
+
+A **CRD** (*CustomResourceDefinition*) is a page you add to that dictionary: "from now on there is a word
+`Gateway`, and it looks like this". `helm install eg` adds those pages **and** installs the program (the controller)
+that acts on the new words.
+
+**Where does it come from?** Not from our repo. The command downloads a **Helm chart** (a package) that the
+**Envoy team** publishes on Docker Hub:
+
+```text
+helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 ...
+             │  └──────────── where the package lives (Docker Hub, made by the Envoy team)
+             └─ "eg": the name WE give this installation (short for Envoy Gateway; any name works)
+```
+
+That one package contains three things, written by two different teams:
+
+```mermaid
+flowchart LR
+    subgraph hub["📦 Helm chart gateway-helm v1.10.0<br/>(Docker Hub, published by the Envoy team)"]
+        direction TB
+        std["📘 Standard dictionary pages<br/>Gateway, GatewayClass, HTTPRoute, ...<br/>group gateway.networking.k8s.io<br/>written by the KUBERNETES project"]
+        env["📙 Envoy's own dictionary pages<br/>EnvoyProxy, BackendTrafficPolicy, ...<br/>group gateway.envoyproxy.io<br/>written by the ENVOY team"]
+        prog["🧠 The controller program<br/>written by the ENVOY team"]
+    end
+
+    subgraph k8s["☸️ Your cluster after helm install eg"]
+        direction TB
+        dict["Kubernetes' dictionary<br/>now also knows Gateway, HTTPRoute,<br/>EnvoyProxy, ... (21 new words)"]
+        ctrl["pod envoy-gateway-xxx<br/>in namespace envoy-gateway-system"]
+    end
+
+    std -->|added as CRDs| dict
+    env -->|added as CRDs| dict
+    prog -->|runs as| ctrl
+
+    classDef stdc fill:#dbeafe,stroke:#2563eb,color:#111
+    classDef envc fill:#ffedd5,stroke:#ea580c,color:#111
+    classDef progc fill:#ede9fe,stroke:#7c3aed,color:#111
+    classDef k fill:#dcfce7,stroke:#16a34a,color:#111
+    class std stdc
+    class env envc
+    class prog progc
+    class dict,ctrl k
+```
+
+| Part of the package | Written by | Who understands it | Used in our files |
+|---|---|---|---|
+| 📘 Standard words: `Gateway`, `GatewayClass`, `HTTPRoute` | **Kubernetes project** (the Envoy team only ships a copy) | Every gateway product: Envoy, NGINX Gateway Fabric, Traefik, ... | `gateway.yaml`, `50-httproute.yaml` |
+| 📙 Envoy's words: `EnvoyProxy`, `BackendTrafficPolicy` | **Envoy team** | Only Envoy Gateway | `gateway.yaml` (EnvoyProxy), `50-httproute.yaml` (policy) |
+| 🧠 The controller (pod `envoy-gateway-xxx`) | **Envoy team** | – | Reads the YAML above, creates the Envoy pod |
+
+So `helm install eg` is **the Envoy team's installer**, not a Kubernetes standard. Another product brings its own
+installer with the **same standard pages** plus its own extras:
+
+```text
+helm install eg  ...   (Envoy team) → standard words + Envoy words + Envoy controller
+helm install ngf ...   (NGINX team) → standard words + NGINX words + NGINX controller
+```
+
+That's why switching products later would keep our `Gateway` and `HTTPRoute` YAML almost as is, and only the
+Envoy-specific parts (`EnvoyProxy`, `BackendTrafficPolicy`) would change.
+
+**Why both in one package?** Words without a controller: your YAML is accepted and stored, but nothing happens.
+A controller without the words: your YAML is rejected. One needs the other.
+
+**It's a pattern, not a one-off.** Most Kubernetes tools are installed this way: a Helm chart brings new words
+(CRDs) plus a controller that acts on them. Phase 6 does the same with Argo CD (new word: `kind: Application`).
+
+**✅ See the new words yourself:**
+
+```bash
+helm list -A                                     # "eg" ... gateway-helm-v1.10.0 = the installation
+kubectl get crd | grep gateway                   # the 21 new dictionary pages, all created at install time
+kubectl explain gateway.spec                     # the "dictionary entry" for Gateway: which fields you may write
+helm show crds oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 | grep -c "kind: CustomResourceDefinition"
+#   → 21: the same pages, as files inside the package (≈ 66,000 lines of YAML, which is why they're not in our repo)
+```
+
+In the `kubectl get crd` list, the end of each name tells you which book it comes from:
+`...gateway.networking.k8s.io` = 📘 standard, `...gateway.networking.x-k8s.io` = 📘 standard but still experimental,
+`...gateway.envoyproxy.io` = 📙 Envoy's own.
+
 #### Who creates what
 
 ```mermaid
