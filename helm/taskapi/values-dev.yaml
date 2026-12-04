@@ -11,5 +11,3 @@ httpRoute:
   hostname: taskapi-dev.localhost
 postgres:
   storage: 1Gi
-podDisruptionBudget:
-  enabled: true # Experiment E: added, then removed again to watch Argo CD prune it
