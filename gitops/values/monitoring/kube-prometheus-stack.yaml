@@ -13,7 +13,7 @@ prometheus:
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
     retention: 3d      # keep 3 days of metrics (a laptop disk, not a data center)
-    retentionSize: 4GB # …or less, whatever is hit first
+    retentionSize: 1500MB # …or less, whatever is hit first (Docker's disk on D: filled up once, Step 7.4)
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { memory: 1536Mi }
@@ -24,7 +24,7 @@ prometheus:
           accessModes: ["ReadWriteOnce"]
           resources:
             requests:
-              storage: 5Gi
+              storage: 2Gi
   route:
     main:
       enabled: true

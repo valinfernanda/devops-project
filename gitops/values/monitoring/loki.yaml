@@ -28,7 +28,7 @@ loki:
 singleBinary:
   replicas: 1
   persistence:
-    size: 5Gi
+    size: 2Gi
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
