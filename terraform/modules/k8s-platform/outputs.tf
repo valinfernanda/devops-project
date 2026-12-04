@@ -19,5 +19,12 @@ output "releases" {
     { (helm_release.envoy_gateway.name) = helm_release.envoy_gateway.version },
     { for r in helm_release.metrics_server : r.name => r.version },
     { (helm_release.gateway.name) = helm_release.gateway.version },
+    { for r in helm_release.argocd : r.name => r.version },
+    { for r in helm_release.argocd_root_app : r.name => r.version },
   )
+}
+
+output "argocd_namespace" {
+  description = "Namespace of Argo CD (null when install_argocd is false)."
+  value       = one(kubernetes_namespace_v1.argocd[*].metadata[0].name)
 }

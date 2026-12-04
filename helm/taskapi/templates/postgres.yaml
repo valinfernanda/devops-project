@@ -1,3 +1,7 @@
+{{- /*
+Argo CD (Phase 6): sync-wave "-2" → the database is created and must be HEALTHY (pod Ready)
+before wave -1 (the migration Job) starts. Helm ignores argocd.* annotations.
+*/ -}}
 {{- if .Values.postgres.enabled }}
 {{- $name := printf "%s-postgres" (include "taskapi.fullname" .) }}
 apiVersion: v1
@@ -7,6 +11,8 @@ metadata:
   labels:
     {{- include "taskapi.labels" . | nindent 4 }}
     app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   clusterIP: None
   selector:
@@ -24,6 +30,8 @@ metadata:
   labels:
     {{- include "taskapi.labels" . | nindent 4 }}
     app.kubernetes.io/component: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   serviceName: {{ $name }}
   replicas: 1

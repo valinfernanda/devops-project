@@ -1,0 +1,58 @@
+# =============================================================================
+# Application "taskapi-dev": "render helm/taskapi with values-dev.yaml from Git, and keep
+# namespace taskapi-dev equal to the result, forever".
+# Argo CD runs "helm template" (not "helm install"): there is no Helm release, so
+# "helm list" stays empty. Git history is the release history.
+# Explained in docs/06-argocd.md, Step 6.3.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskapi-dev
+  namespace: argocd
+  # No "resources-finalizer" on purpose: deleting this Application leaves the app RUNNING
+  # (Argo CD's safe default). Deleting a workload must be a deliberate, separate act.
+spec:
+  project: taskapi
+
+  source:
+    repoURL: https://github.com/valinfernanda/devops-project.git
+    targetRevision: main # the protected branch: only reviewed, CI-green commits get deployed
+    path: helm/taskapi
+    helm:
+      releaseName: taskapi # same name as the old "helm install taskapi", so every object keeps its name
+      valueFiles:
+        - values-dev.yaml # relative to path:
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taskapi-dev
+
+  syncPolicy:
+    automated:
+      prune: true    # object removed from Git → removed from the cluster
+      selfHeal: true # object changed by hand (kubectl edit/scale) → changed back to Git's version
+    syncOptions:
+      - RespectIgnoreDifferences=true # see ignoreDifferences below: never overwrite the DB password
+      - FailOnSharedResource=true     # refuse to take over an object another Application already manages
+      - PruneLast=true                # delete removed objects only after everything else is healthy
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+
+  # The chart creates the DB password with randAlphaNum + "lookup" (reuse the existing one).
+  # Argo CD renders without cluster access, so "lookup" finds nothing and every render
+  # makes a NEW random password → always OutOfSync, and a sync would replace the password
+  # the database was created with. Ignore the Secret's data: Argo CD creates it once,
+  # then leaves the value alone. (Real problem found in Step 6.4.)
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      name: taskapi-db
+      jsonPointers:
+        - /data
+
+  # Shown as a clickable link in the Argo CD UI.
+  info:
+    - name: url
+      value: http://taskapi-dev.localhost:8090

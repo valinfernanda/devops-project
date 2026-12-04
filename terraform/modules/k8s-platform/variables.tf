@@ -82,3 +82,52 @@ variable "pod_security_level" {
     error_message = "pod_security_level must be privileged, baseline or restricted."
   }
 }
+
+# --- Argo CD (Phase 6) ----------------------------------------------------------
+
+variable "install_argocd" {
+  description = "Install Argo CD (GitOps) and the root Application that points it at the Git repo."
+  type        = bool
+  default     = false # opt in: a cluster can be managed without GitOps
+}
+
+variable "argocd_chart_version" {
+  description = "argo-cd Helm chart version (https://argoproj.github.io/argo-helm). Chart 10.20.4 = Argo CD v3.6.4."
+  type        = string
+  default     = "10.20.4"
+}
+
+variable "argocd_apps_chart_version" {
+  description = "argocd-apps Helm chart version: creates the root Application."
+  type        = string
+  default     = "2.0.10"
+}
+
+variable "argocd_hostname" {
+  description = "Hostname of the Argo CD UI on the shared Gateway (e.g. argocd.localhost). null = no HTTPRoute (use kubectl port-forward)."
+  type        = string
+  default     = null
+}
+
+variable "gitops_repo_url" {
+  description = "Git repository Argo CD watches (HTTPS clone URL). A public repo needs no credentials."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.install_argocd || startswith(var.gitops_repo_url, "https://")
+    error_message = "gitops_repo_url must be an https:// URL when install_argocd is true."
+  }
+}
+
+variable "gitops_revision" {
+  description = "Branch, tag or commit the root Application follows. Normally the protected main branch."
+  type        = string
+  default     = "main"
+}
+
+variable "gitops_apps_path" {
+  description = "Folder in the repo with the Application/AppProject files (the 'apps' of app-of-apps)."
+  type        = string
+  default     = "gitops/apps"
+}

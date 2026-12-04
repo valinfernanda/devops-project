@@ -7,6 +7,14 @@ Migrations as a Helm HOOK: Helm runs this Job at a specific moment of install/up
 last run stays visible for `kubectl logs` (and Job's "can't change a Job" problem disappears).
 Env vars are written inline (not from the ConfigMap): in pre-upgrade the ConfigMap is still
 the OLD version.
+
+Argo CD (Phase 6) has its own hook annotations. When an argocd.argoproj.io/hook annotation is
+present, Argo CD IGNORES the helm.sh/hook ones (and Helm ignores the argocd.* ones), so the same
+chart works with both tools:
+  hook: Sync + sync-wave "-1" → runs in the main sync phase, AFTER wave -2 (Secret + database,
+                                healthy) and BEFORE wave 0 (the new API pods). On every sync.
+Why not PreSync (Argo CD's translation of pre-upgrade)? PreSync runs before ANY object exists:
+on a fresh install the Job waited forever for a database that wasn't created yet (Step 6.4).
 */ -}}
 {{- if .Values.migrations.enabled }}
 apiVersion: batch/v1
@@ -20,6 +28,9 @@ metadata:
     helm.sh/hook: post-install,pre-upgrade
     helm.sh/hook-weight: "0"
     helm.sh/hook-delete-policy: before-hook-creation
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 4
   activeDeadlineSeconds: 300

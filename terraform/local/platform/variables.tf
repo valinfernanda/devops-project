@@ -9,3 +9,15 @@ variable "app_namespaces" {
   type        = set(string)
   default     = ["taskapi-dev", "taskapi-prod"]
 }
+
+variable "gitops_repo_url" {
+  description = "Git repository Argo CD watches (Phase 6)."
+  type        = string
+  default     = "https://github.com/valinfernanda/devops-project.git"
+}
+
+variable "gitops_revision" {
+  description = "Branch the root Application follows. Override only to test a branch BEFORE merging (Step 6.4)."
+  type        = string
+  default     = "main"
+}

@@ -6,6 +6,7 @@
 #   2. metrics-server       (kubectl top, HPA)                ← Step 3.8 G
 #   3. app namespaces       (restricted + gateway-access)     ← k8s/platform/namespaces.yaml
 #   4. the front door       (EnvoyProxy, GatewayClass, Gateway) ← k8s/platform/gateway.yaml
+#   5. Argo CD + root app   (optional, Phase 6)               ← argocd.tf
 #
 # Order matters (4 needs the CRDs from 1). Terraform works the order out from the
 # references between resources, plus one explicit depends_on.

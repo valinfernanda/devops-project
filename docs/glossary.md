@@ -2,7 +2,7 @@
 
 Every technical term used in this project, in plain English, with where it first appears.
 Also: **HB** = [github-handbook](github-handbook.md).
-Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **Git** = [git-github-basics](git-github-basics.md).
+Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **P6** = [06-argocd](06-argocd.md) · **Git** = [git-github-basics](git-github-basics.md).
 Updated every phase.
 
 ---
@@ -61,6 +61,14 @@ Updated every phase.
 | **Collection** (Ansible) | A package of modules/roles from Ansible Galaxy, e.g. `community.general` | P5 5.1 |
 | **Control node** | The machine that runs Ansible (our WSL virtualenv) | P5 5.1 |
 | **CRLF / LF** | Windows vs Linux line endings; `\r` (CR) breaks bash scripts (`$'\r': command not found`) | P5 5.2 |
+| **AppProject** (Argo CD) | A fence around Applications: allowed repos, namespaces and object kinds | P6 6.3 |
+| **App of apps** | One Argo CD Application whose files are other Applications (our `root` → `gitops/apps/`) | P6 6.2 |
+| **Application** (Argo CD) | "Render this path of this repo at this branch and keep this namespace equal to it" | P6 6.1 |
+| **Argo CD** | GitOps controller running inside the cluster; pulls from Git and reconciles | P6 6.1 |
+| **Auto-sync** | Argo CD syncs by itself when Git changes, no button | P6 6.3 |
+| **CD** (Continuous Delivery/Deployment) | Every change that passes CI is released automatically (to dev) or with one approval (prod) | P6 6.7 |
+| **Adopt** (Argo CD) | Take over objects that already exist (made by Helm) instead of recreating them | P6 6.5 |
+| **CRD catalog** | Community collection of JSON schemas for custom resource types, used by kubeconform | P6 6.7 |
 
 ## D–H
 
@@ -123,6 +131,13 @@ Updated every phase.
 | **Host key / known_hosts** | A server's SSH identity, and the file where your SSH client remembers it | P5 5.2 |
 | **Hypervisor** | Software that runs virtual machines (KVM, Hyper-V, VirtualBox, VMware) | P5 5.1 |
 | **Hyper-V** (Phase 5) | Owns the CPU's virtualization on a PC with WSL2/Docker, so VirtualBox must run on top of it (slow, "NEM" mode) | P5 5.2 |
+| **Deploy key** | An SSH key that gives access to ONE repository; ours lets CI push the dev tag to `main` | P6 6.7 |
+| **Drift** (GitOps) | The cluster differs from Git (hand edit, or nobody redeployed); dev ran chart 0.1.0 vs Git's 0.1.1 | P6 6.4 |
+| **Environment** (GitHub) | Named deploy target with its own secrets and branch rules (ours: `dev`, main only) | P6 6.7 |
+| **Finalizer** | A marker that makes Kubernetes wait for a controller before deleting an object; Argo CD's one cascades the delete | P6 6.3 |
+| **GitOps** | Desired state in Git, changed only through Git, pulled and reconciled by an in-cluster agent | P6 6.1 |
+| **Health status** (Argo CD) | Is it working? Healthy, Progressing, Degraded, Missing | P6 6.1 |
+| **Hook** (Argo CD) | One-off object run at a moment of a sync: PreSync, Sync, PostSync | P6 6.4 |
 
 ## I–N
 
@@ -171,6 +186,8 @@ Updated every phase.
 | **NEM / WHP** | VirtualBox's mode for running on top of Hyper-V (Windows Hypervisor Platform); very slow on our AMD laptop | P5 5.2 |
 | **`no_log`** (Ansible) | Hide a task's values from output and logs (tokens, keys) | P5 5.6 |
 | **Node token / join token** (k3s) | The secret an agent uses to join the server; read at run time, never stored | P5 5.6 |
+| **ignoreDifferences** | Argo CD setting: don't compare (and with `RespectIgnoreDifferences`, don't overwrite) some fields | P6 6.4 |
+| **kubeconform** | Validates Kubernetes YAML against the API's JSON schemas (`-strict`: no unknown fields) | P6 6.7 |
 
 ## O–R
 
@@ -218,6 +235,11 @@ Updated every phase.
 | **Race condition** | A bug that depends on timing: it only appears when two things happen in an unlucky order (our app deploy vs k3s's background CRD install) | P5 5.8 D |
 | **Rate limiting** (`ufw limit`) | Refuse an IP after too many new connections in a short time; locked us out once | P5 5.5 |
 | **Role** (Ansible) | A reusable folder (tasks, defaults, templates, handlers) for one job, e.g. `firewall` | P5 5.1 |
+| **Promotion** | Moving a version that works in one environment to the next (dev → prod), here by PR | P6 6.8 |
+| **Prune** | Argo CD deletes objects that were removed from Git | P6 6.6 E |
+| **Pull-based deployment** | The cluster fetches what to run (Argo CD) instead of a tool pushing into it (`helm upgrade`) | P6 6.1 |
+| **Reconcile** | Compare desired (Git) with actual (cluster) and fix the difference, in a loop | P6 6.1 |
+| **Refresh** (Argo CD) | Re-read Git now instead of waiting for the next poll | P6 6.4 |
 
 ## S–Z
 
@@ -276,4 +298,11 @@ Updated every phase.
 | **UFW** | Uncomplicated FireWall: Ubuntu's simple front-end to the kernel firewall | P5 5.5 |
 | **Unattended upgrades** | Ubuntu's automatic daily security updates (we forbid automatic reboots) | P5 5.5 |
 | **Virtual machine (VM)** | A whole computer simulated in software, with its own kernel | P5 5.1 |
-
+| **Self-heal** (Argo CD) | Also sync when the cluster was changed by hand: the hand change is undone | P6 6.6 B |
+| **`[skip ci]`** | Text in a commit message that tells GitHub Actions not to start workflows for it | P6 6.7 |
+| **Sync** (Argo CD) | One operation that applies Git to the cluster, in waves; can be terminated | P6 6.1 |
+| **Sync status** | Synced (cluster = Git) or OutOfSync | P6 6.1 |
+| **Sync wave** | Order number on an object; lower waves are applied first and must be healthy before the next | P6 6.4 |
+| **Terminate** (sync) | Stop a running Argo CD sync; needed when it's stuck on an old (bad) commit | P6 6.4 |
+| **Worktree** (git) | A second folder with its own checked-out branch, sharing one repository | P6 6.9 |
+| **yq** | Command-line YAML editor (like `jq` for YAML); edits one key, keeps comments | P6 6.7 |
