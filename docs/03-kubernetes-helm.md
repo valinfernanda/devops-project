@@ -617,6 +617,216 @@ You'll still meet Ingress in older clusters: it's the same idea with fewer featu
 With Ingress, one object mixed all of this, so app teams could break the shared door. Here the Gateway only
 accepts routes from namespaces labelled `gateway-access: "true"` (`allowedRoutes.namespaces.from: Selector`).
 
+### 📚 Concept: `helm install eg`, Gateway, Envoy, HTTPRoute: who creates what
+
+**One sentence:** you only **write two requests** (Gateway + HTTPRoute); a **controller** installed by Helm reads them
+and **creates and configures the Envoy pod** that really receives the traffic.
+
+Think of a building:
+
+- 🧠 **Envoy Gateway controller** = the building manager. Installed by `helm install eg`.
+  (`eg` is just the name we gave this Helm installation, short for *Envoy Gateway*. Any name works.)
+- 🚪 **Gateway `main`** = a written request: "I want a front door on port 80". Not a program, just YAML.
+- 🛎️ **Envoy pod** = the receptionist at that door. The manager puts it there when it reads the Gateway.
+- 📋 **HTTPRoute** = the receptionist's list of directions: "a guest asking for `taskapi.localhost` → Service `taskapi`".
+
+#### What `helm install eg` brings, and where it comes from
+
+**Kubernetes has a dictionary.** Out of the box it knows words like `Pod`, `Deployment`, `Service`, `ConfigMap`,
+`Secret`. On every `kubectl apply` it checks the `kind:` of your YAML against that dictionary:
+
+- `kind: Deployment` → known word → stored ✅
+- `kind: Gateway` on a fresh cluster → unknown word → `error: no matches for kind "Gateway"` ❌
+
+A **CRD** (*CustomResourceDefinition*) is a page you add to that dictionary: "from now on there is a word
+`Gateway`, and it looks like this". `helm install eg` adds those pages **and** installs the program (the controller)
+that acts on the new words.
+
+**Where does it come from?** Not from our repo. The command downloads a **Helm chart** (a package) that the
+**Envoy team** publishes on Docker Hub:
+
+```text
+helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 ...
+             │  └──────────── where the package lives (Docker Hub, made by the Envoy team)
+             └─ "eg": the name WE give this installation (short for Envoy Gateway; any name works)
+```
+
+That one package contains three things, written by two different teams:
+
+```mermaid
+flowchart LR
+    subgraph hub["📦 Helm chart gateway-helm v1.10.0<br/>(Docker Hub, published by the Envoy team)"]
+        direction TB
+        std["📘 Standard dictionary pages<br/>Gateway, GatewayClass, HTTPRoute, ...<br/>group gateway.networking.k8s.io<br/>written by the KUBERNETES project"]
+        env["📙 Envoy's own dictionary pages<br/>EnvoyProxy, BackendTrafficPolicy, ...<br/>group gateway.envoyproxy.io<br/>written by the ENVOY team"]
+        prog["🧠 The controller program<br/>written by the ENVOY team"]
+    end
+
+    subgraph k8s["☸️ Your cluster after helm install eg"]
+        direction TB
+        dict["Kubernetes' dictionary<br/>now also knows Gateway, HTTPRoute,<br/>EnvoyProxy, ... (21 new words)"]
+        ctrl["pod envoy-gateway-xxx<br/>in namespace envoy-gateway-system"]
+    end
+
+    std -->|added as CRDs| dict
+    env -->|added as CRDs| dict
+    prog -->|runs as| ctrl
+
+    classDef stdc fill:#dbeafe,stroke:#2563eb,color:#111
+    classDef envc fill:#ffedd5,stroke:#ea580c,color:#111
+    classDef progc fill:#ede9fe,stroke:#7c3aed,color:#111
+    classDef k fill:#dcfce7,stroke:#16a34a,color:#111
+    class std stdc
+    class env envc
+    class prog progc
+    class dict,ctrl k
+```
+
+| Part of the package | Written by | Who understands it | Used in our files |
+|---|---|---|---|
+| 📘 Standard words: `Gateway`, `GatewayClass`, `HTTPRoute` | **Kubernetes project** (the Envoy team only ships a copy) | Every gateway product: Envoy, NGINX Gateway Fabric, Traefik, ... | `gateway.yaml`, `50-httproute.yaml` |
+| 📙 Envoy's words: `EnvoyProxy`, `BackendTrafficPolicy` | **Envoy team** | Only Envoy Gateway | `gateway.yaml` (EnvoyProxy), `50-httproute.yaml` (policy) |
+| 🧠 The controller (pod `envoy-gateway-xxx`) | **Envoy team** | – | Reads the YAML above, creates the Envoy pod |
+
+So `helm install eg` is **the Envoy team's installer**, not a Kubernetes standard. Another product brings its own
+installer with the **same standard pages** plus its own extras:
+
+```text
+helm install eg  ...   (Envoy team) → standard words + Envoy words + Envoy controller
+helm install ngf ...   (NGINX team) → standard words + NGINX words + NGINX controller
+```
+
+That's why switching products later would keep our `Gateway` and `HTTPRoute` YAML almost as is, and only the
+Envoy-specific parts (`EnvoyProxy`, `BackendTrafficPolicy`) would change.
+
+**Why both in one package?** Words without a controller: your YAML is accepted and stored, but nothing happens.
+A controller without the words: your YAML is rejected. One needs the other.
+
+**It's a pattern, not a one-off.** Most Kubernetes tools are installed this way: a Helm chart brings new words
+(CRDs) plus a controller that acts on them. Phase 6 does the same with Argo CD (new word: `kind: Application`).
+
+**✅ See the new words yourself:**
+
+```bash
+helm list -A                                     # "eg" ... gateway-helm-v1.10.0 = the installation
+kubectl get crd | grep gateway                   # the 21 new dictionary pages, all created at install time
+kubectl explain gateway.spec                     # the "dictionary entry" for Gateway: which fields you may write
+helm show crds oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 | grep -c "kind: CustomResourceDefinition"
+#   → 21: the same pages, as files inside the package (≈ 66,000 lines of YAML, which is why they're not in our repo)
+```
+
+In the `kubectl get crd` list, the end of each name tells you which book it comes from:
+`...gateway.networking.k8s.io` = 📘 standard, `...gateway.networking.x-k8s.io` = 📘 standard but still experimental,
+`...gateway.envoyproxy.io` = 📙 Envoy's own.
+
+#### Who creates what
+
+```mermaid
+flowchart LR
+    subgraph you["👩‍💻 What YOU run"]
+        direction TB
+        c1["① helm install eg"]
+        c2["② kubectl apply<br/>k8s/platform/gateway.yaml"]
+        c3["③ kubectl apply<br/>k8s/manifests/50-httproute.yaml"]
+    end
+
+    subgraph egs["namespace envoy-gateway-system"]
+        direction TB
+        ctrl["🧠 Envoy Gateway controller<br/>pod envoy-gateway-xxx<br/>reads YAML, never serves traffic"]
+        gw["🚪 Gateway main<br/>YAML: a door on port 80,<br/>only namespaces labelled gateway-access"]
+        envoy["🛎️ Envoy pod<br/>envoy-...-main-xxx<br/>receives every request"]
+        np["Service NodePort 30080"]
+    end
+
+    subgraph tns["namespace taskapi"]
+        direction TB
+        rt["📋 HTTPRoute taskapi<br/>taskapi.localhost → Service taskapi:80"]
+        svc["Service taskapi :80"]
+        pods["API pods :8000"]
+    end
+
+    c1 -->|installs| ctrl
+    c2 -->|creates| gw
+    c3 -->|creates| rt
+    ctrl -.->|reads| gw
+    ctrl -.->|reads| rt
+    ctrl ==>|creates + configures| envoy
+    ctrl ==>|creates| np
+    np --> envoy
+    envoy -->|forwards| svc --> pods
+
+    classDef cmd fill:#dbeafe,stroke:#2563eb,color:#111
+    classDef brain fill:#ede9fe,stroke:#7c3aed,color:#111
+    classDef yaml fill:#fef3c7,stroke:#d97706,color:#111
+    classDef running fill:#dcfce7,stroke:#16a34a,color:#111
+    class c1,c2,c3 cmd
+    class ctrl brain
+    class gw,rt yaml
+    class envoy,np,svc,pods running
+```
+
+🟦 commands you run · 🟪 the controller · 🟨 YAML you write (requests, not programs) · 🟩 things that run and carry traffic.
+
+It's the same pattern you already know from Step 3.6: a **Deployment** is only a written request ("I want 2 API
+pods") and a controller creates the pods. Here a **Gateway** is a written request ("I want a door") and the Envoy
+Gateway controller creates the Envoy pod.
+
+#### Build it up: what `curl http://taskapi.localhost:8090` gets after each step
+
+```mermaid
+flowchart TB
+    subgraph s1["After ① helm install eg"]
+        direction LR
+        a1["💻 curl :8090"] --> a2["node :30080"] --> a3["❌ nobody listens<br/>connection fails"]
+        a4["🧠 controller is running,<br/>but no door was requested yet"]
+    end
+
+    subgraph s2["After ② gateway.yaml"]
+        direction LR
+        b1["💻 curl :8090"] --> b2["node :30080"] --> b3["🛎️ Envoy<br/>direction list: EMPTY"] --> b4["⚠️ 404<br/>Envoy answers itself"]
+    end
+
+    subgraph s3["After ③ 50-httproute.yaml"]
+        direction LR
+        d1["💻 curl :8090"] --> d2["node :30080"] --> d3["🛎️ Envoy<br/>taskapi.localhost → taskapi"] --> d4["Service taskapi"] --> d5["API pod"] --> d6["✅ 200<br/>your data"]
+    end
+
+    s1 ==> s2 ==> s3
+
+    classDef bad fill:#fee2e2,stroke:#dc2626,color:#111
+    classDef warn fill:#fef3c7,stroke:#d97706,color:#111
+    classDef good fill:#dcfce7,stroke:#16a34a,color:#111
+    class a3 bad
+    class b4 warn
+    class d6 good
+```
+
+**Why this order?**
+
+1. **`helm install eg` first:** it also teaches Kubernetes the new words `kind: Gateway` and `kind: HTTPRoute`
+   (CRDs). Apply `gateway.yaml` before it and you get `no matches for kind "Gateway"`.
+2. **`gateway.yaml` second:** the HTTPRoute says `parentRefs: main`, so the door `main` must exist first.
+3. **`50-httproute.yaml` last:** only now does the receptionist know where to send guests.
+
+**What if something is deleted?**
+
+| You delete | What happens |
+|---|---|
+| The Envoy pod | The controller creates a new one (the Gateway `main` still asks for it). Like deleting an API pod. |
+| The Gateway `main` | The controller removes the Envoy pod too → no door → connection fails |
+| The HTTPRoute | Envoy is still there but its list is empty → 404 |
+
+**✅ See it yourself:**
+
+```bash
+helm list -A                                   # "eg" in envoy-gateway-system = the Helm installation
+kubectl -n envoy-gateway-system get gateway    # "main", PROGRAMMED True = the written request, accepted
+kubectl -n envoy-gateway-system get pods       # 2 pods: envoy-gateway-xxx (controller) + envoy-...-main-xxx (Envoy)
+kubectl -n taskapi get httproute               # "taskapi" with HOSTNAMES taskapi.localhost = the direction list
+```
+
+The word **`main`** inside the Envoy pod's name shows it was created for the Gateway `main`.
+
 ### 📚 Concept: how a request gets from the browser to a pod
 
 ```mermaid
