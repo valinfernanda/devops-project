@@ -27,15 +27,24 @@ spec:
   groups:
     - name: taskapi.rules
       rules:
-        # 1. Nothing to scrape, or every scrape fails: the app is down (or /metrics is).
+        # 1. No pod can serve users. Three ways that happens:
+        #    a) every scrape fails (pods crashed, /metrics broken)            → up == 0
+        #    b) no pod is Ready (e.g. database unreachable → /ready fails →
+        #       the Service has no endpoints → the Gateway answers 503 itself) → available == 0
+        #       Prometheus still scrapes port 9000 fine (up == 1) and the app sees NO requests,
+        #       so neither "up" nor the error rate notices. Found in Step 7.7, incident B.
+        #    c) the series don't exist at all (deployment deleted, wrong labels) → absent()
         - alert: TaskapiDown
-          expr: (sum by (namespace) (up{ {{- $sel }}}) == 0) or absent(up{ {{- $sel }}})
+          expr: |
+            (sum by (namespace) (up{ {{- $sel }}}) == 0)
+            or (sum by (namespace) (kube_deployment_status_replicas_available{namespace={{ .Release.Namespace | quote }}, deployment={{ include "taskapi.fullname" . | quote }}}) == 0)
+            or absent(up{ {{- $sel }}})
           for: 2m
           labels:
             severity: critical
           annotations:
             summary: "{{`Task API is down in {{ $labels.namespace }}`}}"
-            description: No API pod answered Prometheus for 2 minutes (or there are none).
+            description: No API pod could serve requests for 2 minutes (none answers Prometheus, or none is Ready).
             runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown
 
         # 2. More than X % of real requests answered with 5xx, for 2 minutes.

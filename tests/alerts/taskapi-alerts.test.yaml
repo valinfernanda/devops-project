@@ -69,5 +69,29 @@ tests:
               namespace: taskapi-dev
             exp_annotations:
               summary: "Task API is down in taskapi-dev"
-              description: No API pod answered Prometheus for 2 minutes (or there are none).
+              description: No API pod could serve requests for 2 minutes (none answers Prometheus, or none is Ready).
+              runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown
+
+  # --- scrapes fine, but no pod is Ready (database unreachable → /ready fails) ---
+  # The incident from Step 7.7: up stays 1 (port 9000 doesn't need the database) and the
+  # app sees no requests (the Gateway answers 503 itself), so only "available == 0" catches it.
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="taskapi-dev", job="taskapi", pod="taskapi-abc"}'
+        values: '1 1 1 1 1 1 1 1'
+      - series: 'kube_deployment_status_replicas_available{namespace="taskapi-dev", deployment="taskapi"}'
+        values: '1 1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TaskapiDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TaskapiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: taskapi-dev
+            exp_annotations:
+              summary: "Task API is down in taskapi-dev"
+              description: No API pod could serve requests for 2 minutes (none answers Prometheus, or none is Ready).
               runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown
