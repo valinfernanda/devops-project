@@ -57,9 +57,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH"
 
 # Docker CACHES this RUN layer: once built, "apt-get upgrade" is NOT run again on later
-# builds (locally, and in CI via the GitHub Actions cache), so new Debian fixes never
-# arrive. Changing this date changes the layer → cache miss → fresh security updates.
-# Bump it whenever Trivy reports a fixable OS-package CVE (2026-11-25: libzstd1).
+# builds, so new Debian fixes never arrive.
+#   - CI and scripts/ci-local.sh rebuild this whole stage WITHOUT cache on every build
+#     (`no-cache-filters: runtime` / `--no-cache-filter runtime`), so they always get the
+#     latest fixes automatically (added after OpenSSL 3.5.9 → 3.5.10, 2026-12-04).
+#   - A plain local `docker build` still uses the cache: add `--no-cache-filter runtime`,
+#     or change this date (changed layer → cache miss), which was the manual fix used on
+#     2026-11-25 (libzstd1).
 ARG SECURITY_UPDATES_DATE=2026-11-25
 
 # 1) Security updates: install Debian fixes released after the base image was built
