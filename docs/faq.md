@@ -165,7 +165,13 @@ data is gone when the cluster is deleted; node images are ~1 GB (one reason Dock
 4. **dev** = auto-sync on every merge; **prod** = also auto-sync, but changes only enter prod's folder via a
    **PR you approve**. In real GitOps the human gate is the **PR merge**, not the Sync button.
 
-Locally, GitHub can't send webhooks to your laptop, so ArgoCD **polls Git every ~3 minutes**.
+Locally, GitHub can't send webhooks to your laptop, so ArgoCD **polls Git**: every 2–3 minutes by default, every
+~60 s in our setup (`timeout.reconciliation`, [docs/06 Step 6.2](06-argocd.md)).
+
+> **What we actually did (Phase 6):** we skipped the manual stage and went straight to auto-sync + prune + self-heal
+> for both environments, because the experiments (Step 6.6) show each switch at work. The gate for prod is the
+> **promotion PR** (Step 6.8). Measured: a hand `kubectl scale` was undone after ~30 s; a pushed tag was live
+> ~2½ minutes later.
 
 ---
 
@@ -176,7 +182,7 @@ Whatever is merged goes live, so the checks run **before** the merge, in layers:
 | Layer | Checks | Phase |
 |---|---|---|
 | ① PR / CI | lint · unit tests · integration tests (real DB) · gitleaks · dependency scan · CodeQL · hadolint · image scan · K8s manifest checks (`helm lint`, `kubeconform`, `kube-linter`) · Terraform checks · ansible-lint · **test deploy to a throwaway kind cluster in CI + smoke tests** | 2, 3, 4, 5, 6 |
-| ② Deploy | readiness/liveness probes · rolling update with `maxUnavailable: 0` (a bad version gets stuck, old pods keep serving) · resource limits · ArgoCD PreSync (migrations) and PostSync (smoke test) hooks | 3, 6 |
+| ② Deploy | readiness/liveness probes · rolling update with `maxUnavailable: 0` (a bad version gets stuck, old pods keep serving) · resource limits · Argo CD hooks: migration as a `Sync` hook in wave -1 (not PreSync: that deadlocked a fresh install, docs/06 Step 6.4) and a PostSync smoke test | 3, 6 |
 | ③ After deploy | alerts on errors/latency/restarts · synthetic checks (blackbox-exporter) · rollback = `git revert` · *(stretch)* Argo Rollouts canary with automatic rollback | 7 |
 
 Two principles: **shift left** (catch problems as early as possible) and **fail fast** (cheap checks first).
@@ -328,3 +334,23 @@ what it made; Ansible logs into machines over SSH and makes them look like the p
 Typical pairing in a company: Terraform creates 10 Azure VMs + network + firewall rules; Ansible installs and
 hardens what runs inside them. With managed Kubernetes (AKS), there are no VMs to configure, so Ansible's share
 shrinks, but it stays the tool for "servers you log into" (databases, bastions, build agents, on-prem).
+
+---
+
+## Q19. Since Phase 6, `helm list` shows nothing for taskapi. Is the app gone?
+
+No. Argo CD renders the chart with `helm template` and applies the result itself; it never creates a Helm
+**release**, so Helm has nothing to list. Check the app with `kubectl -n argocd get applications` or the UI. The
+old Helm release records were deleted on purpose ([docs/06 Step 6.5](06-argocd.md)): with them, a `helm uninstall
+taskapi` would have deleted the live app. Deployment history is now `git log` (and the Application's
+**History** tab, which lists commits).
+
+---
+
+## Q20. May I still use `kubectl` and `helm` on the cluster?
+
+**Reading: always** (`get`, `describe`, `logs`, `top`, `exec` for debugging). **Changing the app: no.** Argo
+CD's self-heal undoes it within ~30 s, and even if it didn't, the change would be invisible in Git. Change the
+`values-*.yaml` through a PR instead. Exceptions, on purpose and written down: emergencies like terminating a stuck
+sync, or the password recovery in [docs/06 Step 6.4](06-argocd.md). The **platform** (Argo CD itself, Envoy
+Gateway, metrics-server, namespaces) stays Terraform's job.
