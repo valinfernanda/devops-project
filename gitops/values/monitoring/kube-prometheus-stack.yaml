@@ -64,3 +64,15 @@ grafana:
       uid: loki
       url: http://loki.monitoring.svc.cluster.local:3100
       access: proxy
+
+# --- Control-plane parts that kind hides ----------------------------------------
+# kind runs controller-manager, scheduler, etcd and kube-proxy so they serve /metrics on
+# 127.0.0.1 inside the node container only. Prometheus (in a pod) gets "connection refused",
+# the targets stay DOWN and 9 alerts fire forever (KubeSchedulerDown, etcdMembersDown,
+# TargetDown…). Alerts that are always red teach you to ignore red: switch these scrapes off.
+# On a managed cluster (AKS, EKS, GKE) the provider runs the control plane and you can't
+# scrape it either, so the same 4 lines are common there. docs/07, Step 7.4.
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
