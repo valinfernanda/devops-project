@@ -634,6 +634,63 @@ sequenceDiagram
     P-->>B: 200 [{"id":1,...}]
 ```
 
+### 📚 Concept: kind and Envoy, who does what
+
+**One sentence:** kind **builds the cluster and opens one hole** from your laptop into it; Envoy is a **program
+running inside the cluster**, waiting behind that hole. They don't know about each other. The number **30080**
+is what connects them.
+
+| | What it is | When it works | Its job | Its file |
+|---|---|---|---|---|
+| **kind** | A tool in Ubuntu (not in the cluster) | Once, at `kind create cluster` | Make 3 nodes (Docker containers) and map laptop `127.0.0.1:8090` → node `30080` | `k8s/kind-cluster.yaml` |
+| **Envoy** | A pod in namespace `envoy-gateway-system` | All the time, while the cluster runs | Listen on NodePort `30080`, read the HTTPRoutes, forward to the right Service | `k8s/platform/gateway.yaml` (+ routes in `50-httproute.yaml`) |
+
+```mermaid
+flowchart LR
+    subgraph laptop["💻 Your laptop"]
+        B["Browser / curl<br/>http://taskapi.localhost:8090"]
+    end
+    subgraph cluster["kind cluster: 3 Docker containers = 3 nodes"]
+        N["control-plane node<br/>port 30080"]
+        E["Envoy pod<br/>(always running)"]
+        S["Service taskapi<br/>port 80"]
+        P1["API pod :8000"]
+        P2["API pod :8000"]
+    end
+    B -->|"① hole opened by kind<br/>8090 → 30080<br/>kind-cluster.yaml"| N
+    N -->|"② NodePort 30080<br/>caught by Envoy<br/>gateway.yaml"| E
+    E -->|"③ Host taskapi.localhost<br/>→ Service taskapi<br/>50-httproute.yaml"| S
+    S -->|"④ label selector<br/>40-api.yaml"| P1
+    S --> P2
+```
+
+| Hop | Done by | File |
+|---|---|---|
+| ① laptop `8090` → node `30080` | **kind** (Docker port mapping) | `kind-cluster.yaml` (`extraPortMappings`) |
+| ② node `30080` → Envoy | **Envoy's Service** (type NodePort) | `gateway.yaml` (`nodePort: 30080`) |
+| ③ Envoy → Service `taskapi` | **Envoy**, following the route | `50-httproute.yaml` (`hostnames`, `backendRefs`) |
+| ④ Service → a ready pod | **Service** | `40-api.yaml` (`selector`) |
+
+**If one side is missing:**
+
+- **No hole (kind mapping):** Envoy runs fine inside, but nothing from the laptop can reach it.
+- **No Envoy:** the hole is open, requests reach node port 30080, but nobody is listening there → error / timeout.
+- **Compare with Compose:** `ports: "8000:8000"` is the hole, and the app in the container catches it. Here kind
+  opens the hole and Envoy catches it.
+
+**Why not `port-forward` (Step 3.6)?** `port-forward` is a temporary tunnel: it dies when you press Ctrl+C or
+close the terminal. Envoy is a pod, so it keeps running, and if it dies Kubernetes starts a new one (self-healing).
+The Service `taskapi` itself never stops either; its IP (`10.96.…`) just isn't reachable from the laptop.
+
+**✅ See both halves yourself:**
+
+```bash
+docker ps --format "{{.Names}}  {{.Ports}}" | grep control-plane    # the hole kind opened
+kubectl -n envoy-gateway-system get svc                             # Envoy waiting on 30080
+```
+
+Expect: `127.0.0.1:8090->30080/tcp` in the first, `80:30080/TCP` in the second. Same number, two sides.
+
 ### ⌨️ Commands
 
 ```bash
