@@ -279,6 +279,11 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=runtime
           cache-to: type=gha,scope=runtime,mode=max
+          # Always rebuild the "runtime" stage (its `apt-get upgrade` layer) without cache.
+          # Otherwise the cached layer keeps OLD Debian packages: on 4 Dec 2026 the image still had
+          # OpenSSL 3.5.9 although 3.5.10 fixed 2 HIGH CVEs → Trivy gate failed (docs/02-ci.md 2.5).
+          # The slow "builder" stage (pip install) stays cached. Cost: ~20-30 s per build.
+          no-cache-filters: runtime
 
       - name: Trivy image scan (gate) - fail on fixable HIGH/CRITICAL
         run: >-

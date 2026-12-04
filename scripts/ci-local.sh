@@ -102,7 +102,9 @@ docker compose run --rm tests
 docker compose rm -sf test-db >/dev/null 2>&1
 
 step "7/11 Build runtime image"
-docker build -q -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
+# --no-cache-filter runtime: re-run the runtime stage's `apt-get upgrade` every time (same as CI),
+# so a cached layer can't hide new Debian security fixes from the Trivy scan below.
+docker build -q --no-cache-filter runtime -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
 
 step "8/11 Trivy image scan (fixable HIGH/CRITICAL)"
 $TRIVY "$TRIVY_IMAGE" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 taskapi:ci
