@@ -3,14 +3,15 @@
 #
 #   lint ──────────────┐
 #                      ├──> test ──┐
-#   secrets ───────────┤           ├──> build (image → scan → push on main)
+#   secrets ───────────┤           ├──> build (image → scan → push on main) ──> deploy-dev (main only)
 #   dependency-scan ───┘───────────┘
 #
 #   terraform (fmt → validate → tflint → Trivy config)   ← independent, Phase 4
 #   ansible   (hadolint → ansible-lint → syntax check)   ← independent, Phase 5
+#   helm      (lint → render → kubeconform, + gitops/)   ← independent, Phase 6
 #
 # Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10;
-# Ansible job: docs/05-ansible.md, Step 5.9).
+# Ansible job: docs/05-ansible.md, Step 5.9; helm + deploy-dev: docs/06-argocd.md, Steps 6.6-6.7).
 # =============================================================================
 name: CI
 
@@ -38,6 +39,12 @@ env:
   TRIVY_IMAGE: aquasec/trivy:0.76.2
   TERRAFORM_IMAGE: hashicorp/terraform:1.17.2
   TFLINT_IMAGE: ghcr.io/terraform-linters/tflint:v0.66.0
+  HELM_IMAGE: alpine/helm:4.3.2
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
+  YQ_IMAGE: mikefarah/yq:4.54.3
+  # JSON schemas for CRD types (HTTPRoute, BackendTrafficPolicy, Application…) that the
+  # standard Kubernetes schemas don't know. Community catalog, one file per kind.
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
   TEST_DB_URL: postgresql+psycopg://test:test@localhost:5432/taskapi_test
 
 jobs:
@@ -159,6 +166,40 @@ jobs:
         run: >-
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work"
           devops-ansible:ci ansible-playbook --syntax-check site.yml
+
+  # ---------------------------------------------------------------------------
+  # Since Phase 6 a merge to main IS a deploy (Argo CD applies whatever main says).
+  # So the chart and the gitops/ files are checked BEFORE the merge, like code:
+  # a typo here would otherwise only show up as a failed sync in the cluster.
+  helm:
+    name: Helm chart + GitOps manifests (lint, kubeconform)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: helm lint (with every environment's values)
+        run: |
+          for env in dev prod k3s; do
+            docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict helm/taskapi -f "helm/taskapi/values-$env.yaml"
+          done
+
+      # helm template = exactly what Argo CD renders. kubeconform checks every object against
+      # the Kubernetes API schema: -strict also rejects unknown fields (e.g. "replica:" typo).
+      - name: Render each environment + validate the objects (kubeconform)
+        run: |
+          for env in dev prod k3s; do
+            echo "::group::values-$env.yaml"
+            docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" \
+              template taskapi helm/taskapi -n "taskapi-$env" -f "helm/taskapi/values-$env.yaml" \
+            | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary \
+                -schema-location default -schema-location "$CRD_SCHEMAS" -
+            echo "::endgroup::"
+          done
+
+      - name: Validate gitops/ (Application, AppProject)
+        run: >-
+          docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary
+          -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops
 
   # ---------------------------------------------------------------------------
   test:
@@ -287,3 +328,61 @@ jobs:
               echo "Not pushed (only pushes to main publish images)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Continuous DEPLOYMENT to dev, the GitOps way: CI doesn't touch the cluster (it has no
+  # cluster credentials at all). It writes the new image tag into Git; Argo CD, inside the
+  # cluster, sees the commit and deploys it. Prod is NOT bumped here: it changes only
+  # through a reviewed pull request (scripts/promote.sh, docs/06-argocd.md Step 6.8).
+  deploy-dev:
+    name: Deploy to dev (bump image tag in Git)
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # Environment "dev": holds the DEPLOY_KEY secret, and only the main branch may use it
+    # (set in Settings → Environments). Also lists every deployment in the repo's sidebar.
+    environment: dev
+    permissions:
+      contents: read # the push uses the deploy key below, not this token
+    concurrency:
+      group: deploy-dev # two merges close together: bump one after the other, never in parallel
+      cancel-in-progress: false
+    env:
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+    steps:
+      - name: Skip if the deploy key isn't set up yet
+        if: env.DEPLOY_KEY == ''
+        run: echo "::notice::DEPLOY_KEY secret missing in environment 'dev' → tag not bumped. See docs/06-argocd.md, Step 6.7."
+
+      # Why a deploy key and not GITHUB_TOKEN?
+      # 1. main is protected: only an actor on the ruleset's bypass list may push to it
+      #    directly, and GITHUB_TOKEN can't be added there; a deploy key can.
+      # 2. The key can write to THIS repository only, nothing else on your account.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.DEPLOY_KEY != ''
+        with:
+          ref: main
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Set image.tag in values-dev.yaml, commit, push
+        if: env.DEPLOY_KEY != ''
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"   # same tag the build job pushed (metadata-action type=sha)
+          git config user.name  "taskapi-deploy-bot"
+          git config user.email "taskapi-deploy-bot@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git pull --rebase --quiet origin main
+            # yq edits ONE key and keeps every comment; --user: the file stays owned by the runner
+            docker run --rm --user "$(id -u):$(id -g)" -e TAG="$TAG" -v "$PWD:/workdir" "$YQ_IMAGE" \
+              -i '.image.tag = strenv(TAG)' helm/taskapi/values-dev.yaml
+            if git diff --quiet; then echo "dev already runs $TAG"; exit 0; fi
+            git commit -qam "deploy(dev): taskapi $TAG [skip ci]"
+            # [skip ci] in the message: this commit only changes a tag, so no new pipeline
+            # (otherwise: build → bump → build → bump … forever).
+            if git push --quiet origin HEAD:main; then
+              echo "### Deployed to dev: \`$TAG\` (Argo CD syncs within ~1-2 min)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "push rejected (main moved on), retrying ($attempt/3)"; git reset --quiet --hard origin/main
+          done
+          exit 1

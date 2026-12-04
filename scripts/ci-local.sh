@@ -3,9 +3,10 @@
 # Run the SAME checks as the GitHub Actions CI pipeline, locally, before pushing.
 #
 # Usage (inside WSL Ubuntu, from the project root):
-#   bash scripts/ci-local.sh              # everything (app + Terraform + Ansible)
+#   bash scripts/ci-local.sh              # everything (app + Terraform + Ansible + Helm)
 #   bash scripts/ci-local.sh terraform    # only the Terraform checks (step 9), ~1 min
 #   bash scripts/ci-local.sh ansible      # only the Ansible checks (step 10), ~30 s once built
+#   bash scripts/ci-local.sh helm         # only the Helm chart + gitops/ checks (step 11), ~20 s
 #
 # Uses the same tool versions as .github/workflows/ci.yml. Stops at the first failure.
 # =============================================================================
@@ -17,13 +18,16 @@ GITLEAKS_IMAGE=zricethezav/gitleaks:v8.30.1
 TRIVY_IMAGE=aquasec/trivy:0.76.2
 TERRAFORM_IMAGE=hashicorp/terraform:1.17.2
 TFLINT_IMAGE=ghcr.io/terraform-linters/tflint:v0.66.0
+HELM_IMAGE=alpine/helm:4.3.2
+KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.8.0
+CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 ANSIBLE_CHECKS_IMAGE=devops-ansible:local   # built here from ansible/Dockerfile, like in CI
 TRIVY="docker run --rm -v trivy-cache:/root/.cache/ -v /var/run/docker.sock:/var/run/docker.sock"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 terraform_checks() {
-  step "9/10 Terraform: fmt, validate, tflint, Trivy config"
+  step "9/11 Terraform: fmt, validate, tflint, Trivy config"
   docker run --rm -v "$PWD:/src" -w /src "$TERRAFORM_IMAGE" fmt -check -recursive -diff terraform && echo "fmt: ok"
   for dir in terraform/local/cluster terraform/local/platform; do
     docker run --rm -v "$PWD:/src" -w "/src/$dir" -e TF_DATA_DIR=/tmp/tfdata -e TF_IN_AUTOMATION=1 \
@@ -39,7 +43,7 @@ terraform_checks() {
 }
 
 ansible_checks() {
-  step "10/10 Ansible: hadolint, ansible-lint, syntax check"
+  step "10/11 Ansible: hadolint, ansible-lint, syntax check"
   docker run --rm -i "$HADOLINT_IMAGE" < ansible/Dockerfile && echo "hadolint: no findings"
   docker build -q -t "$ANSIBLE_CHECKS_IMAGE" ansible/ >/dev/null
   # Your own UID + HOME=/tmp: ansible-lint writes a cache (ansible/.ansible/) into the repo
@@ -47,6 +51,23 @@ ansible_checks() {
   "${run[@]}" ansible-lint
   "${run[@]}" ansible-playbook --syntax-check site.yml
 }
+
+helm_checks() {
+  step "11/11 Helm chart + gitops/: lint, render, kubeconform"
+  for env in dev prod k3s; do
+    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict --quiet helm/taskapi -f "helm/taskapi/values-$env.yaml"
+    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"       template taskapi helm/taskapi -n "taskapi-$env" -f "helm/taskapi/values-$env.yaml"       | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary           -schema-location default -schema-location "$CRD_SCHEMAS" - | sed "s|^|values-$env: |"
+  done
+  docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary     -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops | sed "s|^|gitops/: |"
+}
+
+if [ "${1:-}" = "helm" ]; then
+  helm_checks
+  printf '
+[1;32mHelm checks passed locally.[0m
+'
+  exit 0
+fi
 
 if [ "${1:-}" = "ansible" ]; then
   ansible_checks
@@ -60,33 +81,34 @@ if [ "${1:-}" = "terraform" ]; then
   exit 0
 fi
 
-step "1/10 Build test image"
+step "1/11 Build test image"
 docker build -q --target test -t taskapi:test app >/dev/null
 
-step "2/10 ruff check + ruff format --check"
+step "2/11 ruff check + ruff format --check"
 docker run --rm taskapi:test ruff check .
 docker run --rm taskapi:test ruff format --check .
 
-step "3/10 hadolint"
+step "3/11 hadolint"
 docker run --rm -i "$HADOLINT_IMAGE" < app/Dockerfile && echo "no findings"
 
-step "4/10 gitleaks (git history)"
+step "4/11 gitleaks (git history)"
 docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --no-banner --redact
 
-step "5/10 Trivy dependency scan"
+step "5/11 Trivy dependency scan"
 $TRIVY -v "$PWD:/src" "$TRIVY_IMAGE" fs --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/app
 
-step "6/10 Unit + integration tests (own throwaway database)"
+step "6/11 Unit + integration tests (own throwaway database)"
 docker compose run --rm tests
 docker compose rm -sf test-db >/dev/null 2>&1
 
-step "7/10 Build runtime image"
+step "7/11 Build runtime image"
 docker build -q -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
 
-step "8/10 Trivy image scan (fixable HIGH/CRITICAL)"
+step "8/11 Trivy image scan (fixable HIGH/CRITICAL)"
 $TRIVY "$TRIVY_IMAGE" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 taskapi:ci
 
 terraform_checks
 ansible_checks
+helm_checks
 
 printf '\n\033[1;32mAll CI checks passed locally.\033[0m\n'
