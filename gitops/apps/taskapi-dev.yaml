@@ -33,11 +33,24 @@ spec:
       prune: true    # object removed from Git → removed from the cluster
       selfHeal: true # object changed by hand (kubectl edit/scale) → changed back to Git's version
     syncOptions:
+      - RespectIgnoreDifferences=true # see ignoreDifferences below: never overwrite the DB password
       - FailOnSharedResource=true     # refuse to take over an object another Application already manages
       - PruneLast=true                # delete removed objects only after everything else is healthy
     retry:
       limit: 5
       backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+
+  # The chart creates the DB password with randAlphaNum + "lookup" (reuse the existing one).
+  # Argo CD renders without cluster access, so "lookup" finds nothing and every render
+  # makes a NEW random password → always OutOfSync, and a sync would replace the password
+  # the database was created with. Ignore the Secret's data: Argo CD creates it once,
+  # then leaves the value alone. (Real problem found in Step 6.4.)
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      name: taskapi-db
+      jsonPointers:
+        - /data
 
   # Shown as a clickable link in the Argo CD UI.
   info:
