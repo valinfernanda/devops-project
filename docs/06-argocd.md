@@ -914,6 +914,37 @@ repository). Lessons:
   Running `terraform apply` from a checkout of a branch **without** `argocd.tf` would plan to **destroy Argo
   CD**. Always read the plan: `Plan: 0 to add, 0 to change, 3 to destroy` means stop.
 
+### ⚠️ A merge conflict in `scripts/ci-local.sh` (before the PR could merge)
+
+While Phase 6 was being built, PR #25 landed in `main` and changed the **same line** of `scripts/ci-local.sh`:
+
+```
+<<<<<<< feat/phase6-argocd
+step "7/11 Build runtime image"                        ← Phase 6: renumbered (a step 11 was added)
+docker build -q -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
+=======
+step "7/10 Build runtime image"
+# --no-cache-filter runtime: re-run the runtime stage's `apt-get upgrade` every time (same as CI),
+# so a cached layer can't hide new Debian security fixes from the Trivy scan below.
+docker build -q --no-cache-filter runtime -t taskapi:ci app >/dev/null && echo "built taskapi:ci"
+>>>>>>> main                                            ← PR #25: always rebuild the runtime stage
+```
+
+Neither side is "the right one": each changed something different on the same lines. The resolution **keeps
+both**: the number `7/11` from our branch, the comment and `--no-cache-filter runtime` from `main`:
+
+```bash
+git fetch && git merge origin/main        # in the branch's folder; Git stops at the conflict
+# edit scripts/ci-local.sh: one block, "7/11" + the --no-cache-filter line, all markers removed
+bash -n scripts/ci-local.sh               # bash syntax check: a leftover <<<<<<< would fail here
+git add scripts/ci-local.sh && git commit --no-edit && git push
+```
+
+`.github/workflows/ci.yml` was changed by both sides too, but in **different places**, so Git merged it on its
+own (checked afterwards with actionlint: no findings). GitHub's web editor would have worked as well (the PR's
+**Resolve conflicts** button); doing it locally lets you run the checks before pushing. More on conflicts:
+[git-github-basics.md](git-github-basics.md), §9.
+
 ### 👤 Your steps
 
 1. **Merge the PR** (all checks green).
