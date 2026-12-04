@@ -13,3 +13,8 @@ spec:
     - name: http
       port: 80
       targetPort: http
+    # Phase 7: only Prometheus uses this port (via the ServiceMonitor). The HTTPRoute
+    # points at port 80, so /metrics is reachable inside the cluster, never from outside.
+    - name: metrics
+      port: 9000
+      targetPort: metrics

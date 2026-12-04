@@ -1,0 +1,76 @@
+{{- /*
+The app's alert rules (Phase 7). Prometheus evaluates them every 30 s; a rule whose
+condition stays true for "for:" minutes FIRES and goes to Alertmanager.
+
+Every rule is limited to THIS namespace, so dev and prod alert separately and the alert
+says which one ({{ $labels.namespace }} in the text). "sum by (namespace)", not plain
+"sum": a plain sum drops every label, and the text would say "down in " (caught by the
+promtool unit tests in tests/alerts/, Step 7.5). Probe routes (/health, /ready) are
+left out of error rate and latency: kubelet calls them every few seconds, and they would
+hide (or fake) what real users see.
+
+{{` … `}} = raw string: the inner {{ $value }} / {{ $labels… }} are PROMETHEUS templates,
+filled in when the alert fires; Helm must leave them alone.
+Explained in docs/07-monitoring.md, Step 7.5.
+*/ -}}
+{{- if .Values.monitoring.alerts.enabled }}
+{{- $sel := printf "namespace=%q, job=%q" .Release.Namespace (include "taskapi.fullname" .) }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "taskapi.fullname" . }}
+  labels:
+    {{- include "taskapi.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: taskapi.rules
+      rules:
+        # 1. Nothing to scrape, or every scrape fails: the app is down (or /metrics is).
+        - alert: TaskapiDown
+          expr: (sum by (namespace) (up{ {{- $sel }}}) == 0) or absent(up{ {{- $sel }}})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{`Task API is down in {{ $labels.namespace }}`}}"
+            description: No API pod answered Prometheus for 2 minutes (or there are none).
+            runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown
+
+        # 2. More than X % of real requests answered with 5xx, for 2 minutes.
+        - alert: TaskapiHighErrorRate
+          expr: |
+            100 * sum by (namespace) (rate(http_requests_total{ {{- $sel }}, route!~"/health|/ready", status=~"5.."}[5m]))
+                / sum by (namespace) (rate(http_requests_total{ {{- $sel }}, route!~"/health|/ready"}[5m]))
+              > {{ .Values.monitoring.alerts.errorRatioPercent }}
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{`{{ $value | humanize }}% of requests fail in {{ $labels.namespace }}`}}"
+            description: More than {{ .Values.monitoring.alerts.errorRatioPercent }}% of requests got a 5xx answer for 2 minutes.
+            runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapihigherrorrate
+
+        # 3. p95 latency above Y seconds for 5 minutes (5 % of users wait longer than Y).
+        - alert: TaskapiHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le, namespace) (rate(http_request_duration_seconds_bucket{ {{- $sel }}, route!~"/health|/ready"}[5m])))
+              > {{ .Values.monitoring.alerts.latencyP95Seconds }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`p95 latency is {{ $value | humanizeDuration }} in {{ $labels.namespace }}`}}"
+            description: 95% of requests should finish within {{ .Values.monitoring.alerts.latencyP95Seconds }}s.
+
+        # 4. Containers keep restarting (crash loop, OOMKilled…): from kube-state-metrics.
+        - alert: TaskapiPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace={{ .Release.Namespace | quote }}, container="api"}[15m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`Pod {{ $labels.pod }} restarted {{ $value | humanize }} times in 15 min`}}"
+            description: Look at kubectl describe pod (OOMKilled?) and kubectl logs --previous.
+{{- end }}

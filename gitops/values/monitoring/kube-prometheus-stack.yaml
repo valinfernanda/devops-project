@@ -1,0 +1,66 @@
+# =============================================================================
+# Our settings for kube-prometheus-stack 94.4.1 (gitops/apps/monitoring-kube-prometheus-stack.yaml).
+# Only the DIFFERENCES from the chart's defaults. Explained in docs/07-monitoring.md, Step 7.3.
+# =============================================================================
+
+# --- Prometheus: collects and stores metrics, evaluates alert rules --------------
+prometheus:
+  prometheusSpec:
+    # By default this Prometheus only picks up ServiceMonitors/rules that carry the label
+    # release=kps (its own). Ours live in the app namespaces, made by the app chart, without
+    # that label. "false" = pick up ALL of them, in every namespace.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 3d      # keep 3 days of metrics (a laptop disk, not a data center)
+    retentionSize: 4GB # …or less, whatever is hit first
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+    # A disk (PVC) instead of emptyDir: metrics survive a Prometheus pod restart.
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+  route:
+    main:
+      enabled: true
+      hostnames: [prometheus.localhost]
+      parentRefs: [{ name: main, namespace: envoy-gateway-system }]
+
+# --- Alertmanager: receives firing alerts, groups them, sends notifications -------
+alertmanager:
+  route:
+    main:
+      enabled: true
+      hostnames: [alertmanager.localhost]
+      parentRefs: [{ name: main, namespace: envoy-gateway-system }]
+  # No receiver (Slack/e-mail) yet: alerts are visible in the Alertmanager and Grafana
+  # UIs. Wiring Slack = a receiver + a Secret with the webhook URL (Step 7.5).
+
+# --- Grafana: dashboards + exploring metrics and logs -----------------------------
+grafana:
+  admin:
+    # Secret made by Terraform (terraform/modules/k8s-platform/monitoring.tf), never by
+    # this chart: a chart-made random password would change on every Argo CD render.
+    existingSecret: grafana-admin
+  route:
+    main:
+      enabled: true
+      hostnames: [grafana.localhost]
+      parentRefs: [{ name: main, namespace: envoy-gateway-system }]
+  sidecar:
+    dashboards:
+      # Load dashboards from ConfigMaps labelled grafana_dashboard=1 in EVERY namespace:
+      # the app ships its own dashboard (helm/taskapi/files/grafana-dashboard.json).
+      searchNamespace: ALL
+  # Prometheus is added automatically (uid "prometheus"); Loki is ours.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      access: proxy

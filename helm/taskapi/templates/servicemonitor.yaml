@@ -1,0 +1,28 @@
+{{- /*
+ServiceMonitor (Phase 7): tells the Prometheus Operator "scrape the Service with these
+labels, on its port named 'metrics', every 30 s". The operator turns it into Prometheus
+configuration; nobody edits prometheus.yml by hand. Lives with the app (app team owns
+what is scraped), not with the monitoring stack.
+
+SkipDryRunOnMissingResource: on a fresh cluster the ServiceMonitor TYPE only exists once
+the monitoring stack has installed its CRDs. Without this, Argo CD's dry run fails the whole
+taskapi sync until then; with it, Argo CD skips the check and the retry applies it later.
+*/ -}}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "taskapi.fullname" . }}
+  labels:
+    {{- include "taskapi.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      {{- include "taskapi.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+{{- end }}

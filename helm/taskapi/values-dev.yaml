@@ -3,7 +3,7 @@
 image:
   # The version running in dev. Since Phase 6 Git decides what runs: change this line
   # (CI does it after every push to main, Step 6.7) and Argo CD deploys it.
-  tag: sha-98895cb
+  tag: local-phase7 # TEMPORARY: image loaded into kind with "kind load" (Step 7.4) → back before merging
 replicaCount: 1
 app:
   logLevel: debug
@@ -11,3 +11,10 @@ httpRoute:
   hostname: taskapi-dev.localhost
 postgres:
   storage: 1Gi
+monitoring: # Phase 7: scraped by Prometheus, alerting, dashboard in Grafana
+  serviceMonitor:
+    enabled: true
+  alerts:
+    enabled: true
+  dashboard:
+    enabled: true

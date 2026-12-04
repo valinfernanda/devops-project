@@ -21,5 +21,7 @@ output "next_steps" {
     Argo CD UI: ${replace(local.cluster.gateway_url_hint, "<hostname>.localhost", "argocd.localhost")}  (user: admin)
     password:   kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
     curl ${replace(local.cluster.gateway_url_hint, "<hostname>", "taskapi-dev")}/health
+    Grafana:    ${replace(local.cluster.gateway_url_hint, "<hostname>.localhost", "grafana.localhost")}  (user: admin)
+    password:   kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
   EOT
 }

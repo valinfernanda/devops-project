@@ -36,4 +36,7 @@ module "platform" {
   argocd_hostname           = "argocd.localhost" # http://argocd.localhost:8090 (same front door as the app)
   gitops_repo_url           = var.gitops_repo_url
   gitops_revision           = var.gitops_revision
+
+  # Phase 7: the namespace + Grafana password. The stack itself comes from Git (Argo CD).
+  monitoring_namespace = "monitoring"
 }

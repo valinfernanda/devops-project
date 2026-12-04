@@ -1,0 +1,38 @@
+# =============================================================================
+# AppProject "platform": shared cluster software that Argo CD installs from Git
+# (Phase 7: the monitoring stack). Wider fence than "taskapi", because this software
+# must create cluster-wide objects (CRDs, ClusterRoles to read every namespace,
+# admission webhooks). Still limited: only these chart repositories + this repo, only
+# the namespaces monitoring and kube-system.
+# Explained in docs/07-monitoring.md, Step 7.3.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1" # before the Applications that use it
+spec:
+  description: Shared platform software (monitoring), installed by Argo CD from Git.
+
+  sourceRepos:
+    - https://github.com/valinfernanda/devops-project.git # our values files
+    - https://prometheus-community.github.io/helm-charts  # kube-prometheus-stack
+    - https://grafana.github.io/helm-charts               # loki, alloy
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+    # kube-prometheus-stack puts small Services into kube-system to scrape CoreDNS,
+    # the kubelet and the control plane.
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
+
+  # Cluster-wide kinds this software needs. Anything else (e.g. a Namespace) is refused.
+  clusterResourceWhitelist:
+    - { group: apiextensions.k8s.io, kind: CustomResourceDefinition }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+    - { group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration }
+    - { group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration }

@@ -1,0 +1,19 @@
+{{- /*
+The app's Grafana dashboard (Phase 7), shipped WITH the app: when a route or metric
+changes, the dashboard changes in the same PR. Grafana's "sidecar" container watches all
+namespaces for ConfigMaps labelled grafana_dashboard=1 and loads them; no clicking in the
+UI, nothing lost when Grafana restarts. The JSON is in files/ (it's long).
+One copy is enough (it has a namespace drop-down), so only values-dev.yaml enables it.
+*/ -}}
+{{- if .Values.monitoring.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "taskapi.fullname" . }}-dashboard
+  labels:
+    {{- include "taskapi.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  taskapi.json: |-
+    {{- .Files.Get "files/grafana-dashboard.json" | nindent 4 }}
+{{- end }}

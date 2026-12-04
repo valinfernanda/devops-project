@@ -37,3 +37,6 @@ ansible/inventory/lab-ips.yml
 
 # ansible-lint cache (Phase 5)
 ansible/.ansible/
+
+# Phase 7: alert rules rendered from the chart for promtool tests (CI + ci-local.sh)
+tests/alerts/rendered-rules.yaml

@@ -28,3 +28,8 @@ output "argocd_namespace" {
   description = "Namespace of Argo CD (null when install_argocd is false)."
   value       = one(kubernetes_namespace_v1.argocd[*].metadata[0].name)
 }
+
+output "monitoring_namespace" {
+  description = "Namespace of the monitoring stack (null when monitoring_namespace is null)."
+  value       = one(kubernetes_namespace_v1.monitoring[*].metadata[0].name)
+}
