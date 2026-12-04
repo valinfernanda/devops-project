@@ -2,6 +2,10 @@
 `helm test <release>` runs this pod once: it calls the Service from INSIDE the cluster and
 exits 0 if /ready answers 200 (app up AND database reachable). Uses our own image, which
 already has Python (no extra curl image needed, and it passes the "restricted" policy).
+
+Argo CD (Phase 6) skips Helm "test" hooks. As a PostSync hook it becomes an automatic smoke
+test: it runs after EVERY sync, once everything is healthy; if /ready fails, the sync is
+marked Failed (visible in the UI and in `kubectl get application`).
 */ -}}
 apiVersion: v1
 kind: Pod
@@ -12,6 +16,8 @@ metadata:
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   restartPolicy: Never
   securityContext:
