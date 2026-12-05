@@ -1,0 +1,57 @@
+# =============================================================================
+# Our settings for the alloy chart 1.16.0 (Grafana Alloy): ships every pod's logs to Loki.
+# Alloy replaces Promtail (deprecated by Grafana). It reads logs through the Kubernetes API
+# (like `kubectl logs`), so ONE small pod is enough and it needs no access to the nodes'
+# disks. (Big clusters use a DaemonSet that reads /var/log/pods on each node instead.)
+# Explained in docs/07-monitoring.md, Step 7.3.
+# =============================================================================
+controller:
+  type: deployment
+  replicas: 1
+
+alloy:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  configMap:
+    content: |
+      // 1. Find every pod in the cluster (watches the Kubernetes API).
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // 2. Turn Kubernetes metadata into a FEW log labels (Loki indexes labels only;
+      //    the log text itself is not indexed, it's searched with |= "...").
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          target_label  = "app"
+        }
+      }
+
+      // 3. Tail the logs of those pods through the API server.
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // 4. Push them to Loki.
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }

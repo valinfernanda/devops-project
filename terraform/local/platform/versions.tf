@@ -18,6 +18,11 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "= 3.5.0"
     }
+    # Makes the Grafana admin password (Phase 7). Generated once, kept in the state.
+    random = {
+      source  = "hashicorp/random"
+      version = "= 3.9.1"
+    }
   }
 
   # This layer has its OWN state file, separate from the cluster layer's.

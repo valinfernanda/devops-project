@@ -131,3 +131,11 @@ variable "gitops_apps_path" {
   type        = string
   default     = "gitops/apps"
 }
+
+# --- Monitoring (Phase 7) -------------------------------------------------------
+
+variable "monitoring_namespace" {
+  description = "Namespace for Prometheus/Grafana/Loki (installed by Argo CD from Git). Terraform creates it + the Grafana admin Secret. null = skip."
+  type        = string
+  default     = null
+}

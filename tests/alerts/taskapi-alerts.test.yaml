@@ -1,0 +1,97 @@
+# =============================================================================
+# Unit tests for the Task API alert rules (Phase 7), run by `promtool test rules`.
+# Each test feeds FAKE time series to Prometheus' rule engine and checks which alerts
+# fire, at which minute, with which labels/text. No cluster, no Prometheus server.
+#
+# rendered-rules.yaml is generated from the chart (helm template … | yq '.spec') by CI
+# and by `bash scripts/ci-local.sh helm`; it is git-ignored.
+# Explained in docs/07-monitoring.md, Step 7.5.
+#
+# Series notation: 'a+bxN' = start at a, add b each step, N steps (step = 1m here).
+#   '0+60x20' = a counter growing by 60 per minute = 1 request per second.
+# =============================================================================
+rule_files:
+  - rendered-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # --- 10 % errors: fires only after "for: 2m", and the text names the namespace ---
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{namespace="taskapi-dev", job="taskapi", route="/tasks", status="200"}'
+        values: '0+54x20'   # 0.9 req/s OK
+      - series: 'http_requests_total{namespace="taskapi-dev", job="taskapi", route="/tasks", status="500"}'
+        values: '0+6x20'    # 0.1 req/s failing → 10 %
+      - series: 'http_requests_total{namespace="taskapi-dev", job="taskapi", route="/ready", status="503"}'
+        values: '0+600x20'  # probes failing a lot: must NOT count
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: TaskapiHighErrorRate
+        exp_alerts: []      # condition true, but not for 2 minutes yet (pending)
+      - eval_time: 10m
+        alertname: TaskapiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: taskapi-dev
+            exp_annotations:
+              summary: "10% of requests fail in taskapi-dev"
+              description: More than 5% of requests got a 5xx answer for 2 minutes.
+              runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapihigherrorrate
+
+  # --- 2 % errors: below the 5 % threshold → silence ---
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{namespace="taskapi-dev", job="taskapi", route="/tasks", status="200"}'
+        values: '0+98x20'
+      - series: 'http_requests_total{namespace="taskapi-dev", job="taskapi", route="/tasks", status="500"}'
+        values: '0+2x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TaskapiHighErrorRate
+        exp_alerts: []
+
+  # --- scrape target down for 3 minutes → TaskapiDown ---
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="taskapi-dev", job="taskapi", pod="taskapi-abc"}'
+        values: '1 1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TaskapiDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TaskapiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: taskapi-dev
+            exp_annotations:
+              summary: "Task API is down in taskapi-dev"
+              description: No API pod could serve requests for 2 minutes (none answers Prometheus, or none is Ready).
+              runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown
+
+  # --- scrapes fine, but no pod is Ready (database unreachable → /ready fails) ---
+  # The incident from Step 7.7: up stays 1 (port 9000 doesn't need the database) and the
+  # app sees no requests (the Gateway answers 503 itself), so only "available == 0" catches it.
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="taskapi-dev", job="taskapi", pod="taskapi-abc"}'
+        values: '1 1 1 1 1 1 1 1'
+      - series: 'kube_deployment_status_replicas_available{namespace="taskapi-dev", deployment="taskapi"}'
+        values: '1 1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TaskapiDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TaskapiDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: taskapi-dev
+            exp_annotations:
+              summary: "Task API is down in taskapi-dev"
+              description: No API pod could serve requests for 2 minutes (none answers Prometheus, or none is Ready).
+              runbook_url: https://github.com/valinfernanda/devops-project/blob/main/docs/07-monitoring.md#-runbook-taskapidown

@@ -2,7 +2,7 @@
 
 Every technical term used in this project, in plain English, with where it first appears.
 Also: **HB** = [github-handbook](github-handbook.md).
-Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **P6** = [06-argocd](06-argocd.md) · **Git** = [git-github-basics](git-github-basics.md).
+Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **P6** = [06-argocd](06-argocd.md) · **P7** = [07-monitoring](07-monitoring.md) · **Git** = [git-github-basics](git-github-basics.md).
 Updated every phase.
 
 ---
@@ -14,6 +14,9 @@ Updated every phase.
 | **Action** (GitHub) | A reusable building block for workflows, e.g. `actions/checkout` | P2 2.1 |
 | **actionlint** | A linter that checks GitHub Actions workflow files for mistakes | P2 2.7 |
 | **Alembic** | Tool that applies versioned database changes (migrations) | P1 1.4 |
+| **Alert states** | An alert rule is **inactive** (condition false), **pending** (true, but not yet for `for:` minutes), **firing** (true long enough, sent to Alertmanager), then **resolved** | P7 7.1 |
+| **Alertmanager** | Receives firing alerts from Prometheus, groups them, routes them to a receiver (Slack, e-mail…), applies silences | P7 7.5 |
+| **Alloy** | Grafana's collector; here it follows every pod's logs through the Kubernetes API and pushes them to Loki (replaces Promtail) | P7 7.3 |
 | **Annotation** | A CI message attached to a specific file and line, shown on the PR | P2 2.14 |
 | **apt** | Ubuntu/Debian's package installer (`apt-get install …`) | P0 0.4, P1 1.8 |
 | **Artifact** (Phase 3+) | A file produced by a build, kept for later | — |
@@ -23,6 +26,8 @@ Updated every phase.
 | **Branch protection / Ruleset** | GitHub rules that block direct pushes and require green checks before merging | P2 2.11 |
 | **Build cache** | Docker re-uses unchanged layers instead of rebuilding them | P1 1.7–1.9 |
 | **Build context** | The folder sent to Docker when building (`.` in `docker build .`) | P1 1.8 |
+| **Cardinality** | How many different time series a metric has (one per combination of label values). Unbounded labels (user id, real URL path) cause a "cardinality explosion" | P7 7.1 |
+| **`--cascade=orphan`** | `kubectl delete … --cascade=orphan`: delete an object but keep what it created (pods, disks). Used to recreate a StatefulSet with a changed volume template | P7 7.4 |
 | **Checksum** (SHA-256) | A fingerprint of a file; if it matches the publisher's, the file is genuine | P0 0.4 |
 | **CI** (Continuous Integration) | Automatically lint, test and build every change | P2 2.1 |
 | **CNI** | Kubernetes networking plugin; gives every pod an IP address | P0 0.6 |
@@ -34,6 +39,7 @@ Updated every phase.
 | **Container** | A running instance of an image: an isolated process with its own filesystem | P1 |
 | **Context** (kubeconfig) | A named "which cluster + which user" pair that `kubectl` talks to | P0 0.6 |
 | **Control plane** | The "brain" of Kubernetes: API server, scheduler, etcd, controllers | P0 0.6 |
+| **Counter** | A metric that only goes up (requests served). Queried with `rate()` | P7 7.1 |
 | **CVE** | A public ID for a known security vulnerability | P2 2.5 |
 | **ConfigMap** | Kubernetes object holding NON-secret settings, injected into pods as env vars or files | P3 3.3 |
 | **CrashLoopBackOff** | Pod status: the container keeps crashing, Kubernetes waits longer before each restart | P3 3.1 |
@@ -84,6 +90,7 @@ Updated every phase.
 | **Environment variable** | A named setting passed to a process from outside (`APP_DATABASE_URL`) | P1 1.1 |
 | **Exec form vs shell form** | `CMD ["uvicorn", …]` (app is PID 1, gets signals) vs `CMD uvicorn …` (runs via `sh`) | P1 1.7 |
 | **Exit code** | Number a command returns: `0` = success, anything else = failure. CI uses it to decide ✅/❌ | P1, P2 |
+| **Exporter** | A small program that translates something's numbers (Linux, Kubernetes, a database) into Prometheus' text format, for scraping | P7 7.1 |
 | **Fail fast** | Run cheap checks first and stop early on failure | P2 2.7 |
 | **Bisect** (`git bisect`) | Binary search through commits to find the one that broke something | HB 2.9 |
 | **Blame** (`git blame`) | Shows who last changed each line of a file | HB 2.9 |
@@ -94,15 +101,18 @@ Updated every phase.
 | **Fetch** vs **Pull** | fetch = download news only; pull = fetch + update your branch and files | HB 2.2 |
 | **Force-with-lease** | A safer force push: refuses if someone else pushed meanwhile | HB P3 |
 | **Formatter** | Tool that rewrites code layout consistently (`ruff format`) | P2 2.2 |
+| **Gauge** | A metric that goes up and down (memory used, pods available) | P7 7.1 |
 | **gitleaks** | Scanner that finds secrets (passwords, keys) in Git history | P2 2.4 |
 | **`.gitattributes`** | Tells Git how to treat files; ours forces Linux (LF) line endings | P0 0.5, P1 |
 | **`.gitignore`** | Files Git must never track | P0 0.5 |
 | **GHCR** | GitHub Container Registry, where our images are published | P2 2.10 |
 | **`GITHUB_TOKEN`** | Automatic, short-lived token GitHub gives each workflow run | P2 2.7 |
+| **Grafana** | Web UI for dashboards and for exploring metrics (Prometheus) and logs (Loki); stores no data itself | P7 7.6 |
 | **hadolint** | Linter for Dockerfiles | P2 2.3 |
 | **HEAD** (Git) | "Where I am now": the current branch/commit | Git §4 |
 | **Health check** | A periodic test that a container is working (`/health`) | P1 1.8 |
 | **Helm** | Package manager for Kubernetes (Phase 3) | P0 0.4 |
+| **Histogram** | A metric made of counters per value range ("bucket"), e.g. request durations ≤ 5 ms, ≤ 10 ms…; lets Prometheus compute percentiles | P7 7.1 |
 | **Hyper-V** | Windows' built-in virtualization; minikube's old VM used it | P0 0.2c |
 | **Deployment** | Kubernetes object that keeps N identical pods running and rolls out new versions | P3 3.6 |
 | **DNS search list / `ndots`** | Short names (`postgres`) are tried with each suffix in `/etc/resolv.conf` first; can be slow when the name doesn't exist. A trailing dot (`postgres.ns.svc.cluster.local.`) skips it | P3 3.8 E |
@@ -147,18 +157,28 @@ Updated every phase.
 | **Image** (container image) | A packaged, read-only filesystem + start command; containers are created from it | P1 |
 | **Integration test** | A test of several real pieces together (API + real database) | P1 1.6 |
 | **kind** | Tool that creates Kubernetes clusters where each node is a Docker container | P0 0.6 |
+| **`kind load docker-image`** | Copies a local Docker image into the kind nodes, so pods can run it without a registry (testing only) | P7 7.4 |
 | **kubectl** | The command-line "remote control" for Kubernetes | P0 0.4 |
+| **kube-state-metrics** | Exporter that turns Kubernetes objects into metrics (`kube_deployment_status_replicas_available`…) | P7 7.1 |
+| **Label (Prometheus/Loki)** | A `key="value"` pair on a time series or log stream (`route="/tasks"`); used to select and group | P7 7.1 |
 | **Layer** (image layer) | Each Dockerfile instruction produces a cached layer | P1 1.7 |
 | **Least privilege** | Give every component only the permissions it needs | P2 2.7 |
 | **Linter** | Tool that finds bugs and bad patterns without running code (`ruff check`) | P2 2.2 |
 | **Liveness probe** (`/health`) | "Is the process alive?" Failure → restart | P1 1.3 |
 | **Lock file** (`requirements.txt`) | Exact versions of every dependency, so installs are reproducible | P1 1.5 |
+| **LogQL** | Loki's query language: `{namespace="taskapi-dev"} |= "error"` | P7 7.6 |
+| **Loki** | Grafana's log database; indexes only a few labels and scans the text at query time (cheap) | P7 7.3 |
 | **Merge** | Combining a branch's changes into another branch | Git §7 |
+| **Metric** | A number measured over time (requests, latency, memory), stored as time series | P7 7.1 |
+| **Middleware** | Code that runs around every HTTP request (before and after the endpoint); ours counts and times requests | P7 7.2 |
 | **Migration** | A versioned script that changes the database schema | P1 1.4 |
 | **Mocking / monkeypatch** | Replacing a real function with a fake one in a test | P1 1.6 |
+| **Multi-source Application** | An Argo CD Application with several sources, e.g. a chart from its publisher + our values file from our repo (`ref: values`, `$values/…`) | P7 7.3 |
 | **Multi-stage build** | Dockerfile with several `FROM` stages; the final image copies only what it needs | P1 1.8 |
 | **Named volume** | Docker-managed storage that survives container removal (`db-data`) | P1 1.14 |
+| **NetworkPolicy** | A firewall rule inside Kubernetes: which pods may talk to which. Checked when a connection is opened | P7 7.7 |
 | **Node** (Kubernetes) | A machine (VM, or a container in kind) that runs pods | P0 0.6 |
+| **node-exporter** | Exporter that runs on every node and reports CPU, memory, disk, network of the machine | P7 7.1 |
 | **Non-root user** | Running the app as an unprivileged user (UID 10001), not as root | P1 1.8 |
 | **ImagePullBackOff** | Pod status: the image can't be downloaded (wrong tag, private registry…); Kubernetes keeps retrying | P3 3.8 D |
 | **Ingress / ingress-nginx** | The older way to route HTTP into a cluster; the popular ingress-nginx controller was retired in March 2026 | P3 3.7 |
@@ -193,24 +213,36 @@ Updated every phase.
 
 | Term | Plain-English meaning | Where |
 |---|---|---|
+| **Operator** | A program in the cluster that manages an app from custom objects, e.g. the Prometheus Operator turns a `Prometheus` object into a running Prometheus | P7 7.1 |
 | **ORM** | Library that maps database tables to code classes (SQLAlchemy) | P1 1.3 |
 | **`origin`** | Conventional name for the GitHub copy of your repo | Git §5 |
+| **Percentile (p50/p95/p99)** | p95 = 0.36 s means 95 % of requests were faster than 0.36 s. Latency is given as percentiles because averages hide slow requests | P7 7.1 |
 | **PID 1** | The first process in a container; receives stop signals | P1 1.7 |
 | **Pinning** | Fixing an exact version/digest/SHA instead of "latest" | P0 0.4, P2 2.6 |
 | **Pod** | The smallest unit Kubernetes runs: one or more containers | P0 0.6 |
 | **PPA** | Extra Ubuntu package source (we used Ansible's official PPA) | P0 0.4 |
 | **Profile** (Compose) | A group of services only started when asked (`tests`, `test-db`) | P1 1.10 |
+| **Prometheus** | Monitoring server that pulls metrics from targets every few seconds, stores them as time series and evaluates alert rules | P7 7.1 |
+| **PrometheusRule** | Kubernetes object (CRD) holding alert rules; the app ships its own | P7 7.5 |
+| **PromQL** | Prometheus' query language: `sum by (route) (rate(http_requests_total[5m]))` | P7 7.6 |
+| **promtool** | Prometheus' command-line tool; `promtool test rules` unit-tests alert rules with fake time series | P7 7.5 |
 | **Prune** (Docker) | Delete unused containers/images/cache | P0 0.2b |
+| **Pull model (monitoring)** | Prometheus calls `/metrics` on each target; the app sends nothing. "Target doesn't answer" becomes a signal (`up == 0`) | P7 7.1 |
 | **Pull request (PR)** | A GitHub request to merge a branch, with review + CI checks | Git §6, P2 2.13 |
 | **Push / pull / fetch** | Upload commits / download + update / download only | Git §5 |
+| **`rate()`** | PromQL function: per-second increase of a counter over a time window, e.g. `rate(x[5m])` | P7 7.1 |
 | **Rebase** | Replay your commits on top of another branch (straight history) | HB 2.3, 2.5 |
+| **Receiver** | Where Alertmanager sends notifications (Slack, e-mail, PagerDuty…); none configured in this lab | P7 7.5 |
+| **RED method** | Measure every service by **R**ate (req/s), **E**rrors (failed req/s), **D**uration (latency percentiles) | P7 7.1 |
 | **Release** (GitHub) | A version (tag) with notes and downloads | HB D4 |
+| **Retention** | How long data is kept before it's deleted (ours: 3 days of metrics and logs) | P7 7.3 |
 | **Revert** | A new commit that undoes an earlier one (safe for pushed commits) | HB 2.6 |
 | **Readiness probe** (`/ready`) | "Can it serve traffic now?" Failure → no traffic, no restart | P1 1.3 |
 | **Registry** | A server that stores images (Docker Hub, GHCR) | P2 |
 | **Regression test** | A test that ensures a fixed bug never comes back | P2 2.12 |
 | **Repository (repo)** | A project tracked by Git (locally and on GitHub) | Git §1 |
 | **ruff** | Fast Python linter + formatter | P2 2.2 |
+| **Runbook** | A short page per alert: what it means, what to check, how to fix. Linked from the alert (`runbook_url`) | P7 7.5 |
 | **Runner** | The fresh VM GitHub lends to run a CI job | P2 2.1 |
 | **OOMKilled** | The container used more memory than its limit and was killed | P3 3.6 |
 | **Panic mode** (Envoy) | When too few backends are healthy, Envoy ignores health and sends traffic to all of them; we turned it off | P3 3.8 E |
@@ -247,11 +279,16 @@ Updated every phase.
 |---|---|---|
 | **SARIF** | Standard file format for scanner results; GitHub shows it in the Security tab | P2 2.7 |
 | **SAST** | Static Application Security Testing: analyzing code without running it (CodeQL) | P2 2.8 |
+| **Scrape** | One `GET /metrics` by Prometheus; the scrape interval is how often (30 s) | P7 7.1 |
 | **Script injection** (Actions) | Attacker-controlled text (e.g. a branch name) executed inside a workflow script | P2 2.7 |
 | **Secret scanning** | Searching code/history for leaked passwords and keys | P2 2.4 |
+| **Server-side apply** | `kubectl apply` mode where the API server tracks field owners; no `last-applied-configuration` annotation, so huge objects (CRDs) fit | P7 7.4 |
 | **Service container** (Actions) | A container running next to a CI job (our PostgreSQL) | P2 2.7 |
+| **ServiceMonitor** | Kubernetes object (CRD) telling Prometheus which Service's pods to scrape, on which port and path | P7 7.3 |
 | **Severity** | How bad a vulnerability is: LOW / MEDIUM / HIGH / CRITICAL | P2 2.5 |
 | **SHA** (commit SHA) | A commit's unique ID, e.g. `2c0c748` | Git §3 |
+| **Sidecar** | A helper container next to the main one in the same pod; Grafana's sidecar loads dashboards from labelled ConfigMaps | P7 7.3 |
+| **Silence** | An Alertmanager rule "don't notify about alerts matching X for N hours" (planned work) | P7 7.5 |
 | **Smoke test** | A quick check that the basics work | P0 0.6 |
 | **SQL injection** | User input interpreted as SQL commands, letting attackers read or change data | P2 2.12 |
 | **Stash** | Temporarily park uncommitted work | HB 2.7 |
@@ -262,6 +299,7 @@ Updated every phase.
 | **Tag** (Git tag) | A permanent name on a commit, e.g. `v1.0.0` | HB 2.8 |
 | **Tag** (image tag) | A human name for an image version (`:main`, `:sha-2c0c748`); can be moved | P2 2.6 |
 | **Terraform** | Tool that creates infrastructure from code files: you write what should exist, `plan` shows the changes, `apply` makes them | P0 0.4, P4 |
+| **Time series** | One metric name + one set of label values, with a value per timestamp | P7 7.1 |
 | **tmpfs** | Storage in RAM; fast and wiped on stop (our `test-db`) | P1 1.13 |
 | **Trivy** | Vulnerability scanner for dependencies and images | P2 2.5 |
 | **Trunk-based / GitHub Flow / Git Flow** | Team branching strategies | HB Part 4 |
@@ -270,6 +308,7 @@ Updated every phase.
 | **Vendored dependency** | A library copied *inside* another package (pip ships its own urllib3) | P2 2.5 |
 | **Virtualenv (venv)** | An isolated folder of Python packages | P1 1.8 |
 | **`.vhdx`** | A virtual hard disk file (Docker Desktop and WSL store data in one) | P0 0.2 |
+| **Watchdog** | An alert that always fires on purpose, to prove the alerting path works | P7 7.5 |
 | **Workflow** (Actions) | A YAML file in `.github/workflows/` describing a pipeline | P2 2.1 |
 | **WSL2** | Windows Subsystem for Linux: a real Linux (Ubuntu) inside Windows | P0 0.3 |
 | **Secret** (Kubernetes) | Like a ConfigMap but for sensitive values (base64-encoded, not encrypted by default) | P3 3.3 |

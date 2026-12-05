@@ -1,0 +1,40 @@
+# =============================================================================
+# Application "loki": Loki, the log database (single process, logs on a disk). Grafana queries it with LogQL.
+# Two SOURCES: the chart comes from its publisher's Helm repository (pinned version),
+# our settings come from THIS repo (gitops/values/monitoring/loki.yaml). "ref: values"
+# names the second source so the first can say $values/… . Upgrading = change
+# targetRevision of the chart in a PR.
+# Explained in docs/07-monitoring.md, Step 7.3.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: platform
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: loki
+      targetRevision: 7.7.0
+      helm:
+        releaseName: loki
+        valueFiles:
+          - $values/gitops/values/monitoring/loki.yaml
+    - repoURL: https://github.com/valinfernanda/devops-project.git
+      targetRevision: main # our values files, from the protected branch
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - FailOnSharedResource=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

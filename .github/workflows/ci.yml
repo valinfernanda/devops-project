@@ -8,7 +8,8 @@
 #
 #   terraform (fmt → validate → tflint → Trivy config)   ← independent, Phase 4
 #   ansible   (hadolint → ansible-lint → syntax check)   ← independent, Phase 5
-#   helm      (lint → render → kubeconform, + gitops/)   ← independent, Phase 6
+#   helm      (lint → render → kubeconform, + gitops/,   ← independent, Phase 6
+#              + promtool: alert rules check + unit tests) ← Phase 7
 #
 # Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10;
 # Ansible job: docs/05-ansible.md, Step 5.9; helm + deploy-dev: docs/06-argocd.md, Steps 6.6-6.7).
@@ -42,6 +43,7 @@ env:
   HELM_IMAGE: alpine/helm:4.3.2
   KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
   YQ_IMAGE: mikefarah/yq:4.54.3
+  PROMTOOL_IMAGE: prom/prometheus:v3.16.0 # same Prometheus version kube-prometheus-stack 94.4.1 runs
   # JSON schemas for CRD types (HTTPRoute, BackendTrafficPolicy, Application…) that the
   # standard Kubernetes schemas don't know. Community catalog, one file per kind.
   CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
@@ -172,7 +174,7 @@ jobs:
   # So the chart and the gitops/ files are checked BEFORE the merge, like code:
   # a typo here would otherwise only show up as a failed sync in the cluster.
   helm:
-    name: Helm chart + GitOps manifests (lint, kubeconform)
+    name: Helm chart + GitOps manifests (lint, kubeconform)  # name kept: it's a required check in the ruleset
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,10 +198,20 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Validate gitops/ (Application, AppProject)
+      # Only gitops/apps: gitops/values/ holds Helm values files, which are not Kubernetes objects.
+      - name: Validate gitops/apps (Application, AppProject)
         run: >-
           docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary
-          -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops
+          -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps
+
+      # Phase 7: the alert rules are code too. Render them from the chart, then
+      #   promtool check rules → valid PromQL, valid rule file
+      #   promtool test rules  → tests/alerts/*.test.yaml: fake series in, expected alerts out
+      - name: Alert rules (promtool check + unit tests)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"             template taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml             --show-only templates/prometheusrule.yaml           | docker run --rm -i "$YQ_IMAGE" '.spec' > tests/alerts/rendered-rules.yaml
+          docker run --rm -v "$PWD/tests/alerts:/t" -w /t --entrypoint promtool "$PROMTOOL_IMAGE" check rules rendered-rules.yaml
+          docker run --rm -v "$PWD/tests/alerts:/t" -w /t --entrypoint promtool "$PROMTOOL_IMAGE" test rules taskapi-alerts.test.yaml
 
   # ---------------------------------------------------------------------------
   test:

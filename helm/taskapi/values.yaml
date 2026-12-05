@@ -63,3 +63,19 @@ postgres:
 
 migrations:
   enabled: true              # run "alembic upgrade head" as a Helm hook Job
+
+# --- Monitoring (Phase 7) ------------------------------------------------------
+# Off by default: these are objects of the Prometheus Operator / Grafana, which only
+# exist where the monitoring stack is installed (kind via Argo CD). Turned on per
+# environment in values-dev.yaml / values-prod.yaml.
+monitoring:
+  serviceMonitor:
+    enabled: false
+    interval: 30s           # how often Prometheus scrapes /metrics
+  alerts:
+    enabled: false          # PrometheusRule: the app's own alert rules
+    errorRatioPercent: 5    # TaskapiHighErrorRate fires above this % of 5xx answers
+    latencyP95Seconds: 0.5  # TaskapiHighLatency fires above this p95
+  dashboard:
+    enabled: false          # ConfigMap picked up by Grafana's sidecar (label grafana_dashboard)
+

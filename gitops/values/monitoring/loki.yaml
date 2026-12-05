@@ -1,0 +1,46 @@
+# =============================================================================
+# Our settings for the loki chart 7.7.0 (Loki 3.6): the smallest real setup.
+# One process does everything ("SingleBinary"), logs stored on a disk (PVC).
+# A company would run the "SimpleScalable" or "Distributed" modes with object storage
+# (Azure Blob / S3). Explained in docs/07-monitoring.md, Step 7.3.
+# =============================================================================
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false # one tenant; multi-tenant setups send an X-Scope-OrgID header
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: { prefix: loki_index_, period: 24h }
+  limits_config:
+    retention_period: 72h # same 3 days as Prometheus
+  compactor:
+    retention_enabled: true # actually DELETE logs older than retention_period
+    delete_request_store: filesystem
+
+singleBinary:
+  replicas: 1
+  persistence:
+    size: 2Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# The other modes' components: off.
+read: { replicas: 0 }
+write: { replicas: 0 }
+backend: { replicas: 0 }
+
+# Extras the chart turns on by default that a laptop doesn't need (see Step 7.3):
+chunksCache: { enabled: false }  # memcached for chunks
+resultsCache: { enabled: false } # memcached for query results
+lokiCanary: { enabled: false }   # writes test logs and checks they arrive
+test: { enabled: false }         # helm test pod (needs the canary)
+gateway: { enabled: false }      # nginx in front of Loki; Alloy and Grafana talk to Loki directly

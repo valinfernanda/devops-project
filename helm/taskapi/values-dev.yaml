@@ -11,3 +11,10 @@ httpRoute:
   hostname: taskapi-dev.localhost
 postgres:
   storage: 1Gi
+monitoring: # Phase 7: scraped by Prometheus, alerting, dashboard in Grafana
+  serviceMonitor:
+    enabled: true
+  alerts:
+    enabled: true
+  dashboard:
+    enabled: true

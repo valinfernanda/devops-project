@@ -354,3 +354,33 @@ CD's self-heal undoes it within ~30 s, and even if it didn't, the change would b
 `values-*.yaml` through a PR instead. Exceptions, on purpose and written down: emergencies like terminating a stuck
 sync, or the password recovery in [docs/06 Step 6.4](06-argocd.md). The **platform** (Argo CD itself, Envoy
 Gateway, metrics-server, namespaces) stays Terraform's job.
+
+---
+
+## Q21. Why Prometheus + Grafana + Loki, and not Azure Monitor?
+
+Three reasons: they're **free** and run on the laptop now; they're the **most common** open-source monitoring
+stack, so the skills apply in any company and any cloud; and the app's side (`/metrics`, ServiceMonitor, alert
+rules, dashboard JSON) **doesn't change** when the cluster moves. On AKS (Phase 8) you can keep running this exact
+stack, or switch to Azure's **managed** versions (Azure Monitor managed service for Prometheus + Azure Managed
+Grafana), which read the same `/metrics` and the same PromQL. What changes is who runs the servers, not what
+you learned. Details: [docs/07 Step 7.1](07-monitoring.md).
+
+---
+
+## Q22. Right after merging Phase 7, `TaskapiDown` fires for dev. Is something broken?
+
+Probably not. dev now has a ServiceMonitor, but until CI deploys a **new** image, dev still runs `sha-98895cb`,
+which was built before `/metrics` existed. Prometheus finds nothing on port 9000 → `up == 0` → the alert fires
+after 2 minutes. That's the alert doing its job. It resolves once dev runs an image built from the merged code
+(CI's `deploy-dev` job, or a small PR that sets the new tag). See [docs/07 Step 7.8](07-monitoring.md).
+
+---
+
+## Q23. Does the monitoring stack slow down my laptop?
+
+It needs ~**1.3 GB RAM** and ~0.2 CPU at rest (measured in [docs/07 Step 7.4](07-monitoring.md)), plus a few
+GB on Docker's disk (images, 3 days of metrics and logs). What really slowed things down during Phase 7 was
+something else: the **3 Phase 5 VMs** were still running and used ~2 CPUs and ~4 GB, in the same WSL VM as
+Docker. Stop them when you don't need them ([Q17](#q17-do-the-3-vms-have-to-keep-running-what-do-they-cost-my-laptop)).
+And keep an eye on free space on D: (`Get-PSDrive D` in PowerShell): when it reached 0, Docker crashed.

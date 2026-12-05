@@ -20,6 +20,8 @@ TERRAFORM_IMAGE=hashicorp/terraform:1.17.2
 TFLINT_IMAGE=ghcr.io/terraform-linters/tflint:v0.66.0
 HELM_IMAGE=alpine/helm:4.3.2
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.8.0
+YQ_IMAGE=mikefarah/yq:4.54.3
+PROMTOOL_IMAGE=prom/prometheus:v3.16.0
 CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 ANSIBLE_CHECKS_IMAGE=devops-ansible:local   # built here from ansible/Dockerfile, like in CI
 TRIVY="docker run --rm -v trivy-cache:/root/.cache/ -v /var/run/docker.sock:/var/run/docker.sock"
@@ -53,12 +55,16 @@ ansible_checks() {
 }
 
 helm_checks() {
-  step "11/11 Helm chart + gitops/: lint, render, kubeconform"
+  step "11/11 Helm chart + gitops/: lint, render, kubeconform, alert rules (promtool)"
   for env in dev prod k3s; do
     docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict --quiet helm/taskapi -f "helm/taskapi/values-$env.yaml"
     docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"       template taskapi helm/taskapi -n "taskapi-$env" -f "helm/taskapi/values-$env.yaml"       | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary           -schema-location default -schema-location "$CRD_SCHEMAS" - | sed "s|^|values-$env: |"
   done
-  docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary     -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops | sed "s|^|gitops/: |"
+  docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary     -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps | sed "s|^|gitops/apps: |"
+  # Phase 7: alert rules rendered from the chart → promtool check + unit tests (tests/alerts/)
+  docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"     template taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --show-only templates/prometheusrule.yaml     | docker run --rm -i "$YQ_IMAGE" '.spec' > tests/alerts/rendered-rules.yaml
+  docker run --rm -v "$PWD/tests/alerts:/t" -w /t --entrypoint promtool "$PROMTOOL_IMAGE" check rules rendered-rules.yaml
+  docker run --rm -v "$PWD/tests/alerts:/t" -w /t --entrypoint promtool "$PROMTOOL_IMAGE" test rules taskapi-alerts.test.yaml
 }
 
 if [ "${1:-}" = "helm" ]; then
@@ -98,7 +104,7 @@ step "5/11 Trivy dependency scan"
 $TRIVY -v "$PWD:/src" "$TRIVY_IMAGE" fs --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/app
 
 step "6/11 Unit + integration tests (own throwaway database)"
-docker compose run --rm tests
+docker compose run --build --rm tests   # --build: never test a stale image (real problem, docs/07 Step 7.2)
 docker compose rm -sf test-db >/dev/null 2>&1
 
 step "7/11 Build runtime image"
