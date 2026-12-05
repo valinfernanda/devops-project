@@ -24,6 +24,7 @@ we made along the way. Suggested order:
 | 7 | [docs/04-terraform.md](docs/04-terraform.md) | Phase 4: the cluster and its add-ons as Terraform code (2 layers + 1 module), Terraform in CI |
 | 8 | [docs/05-ansible.md](docs/05-ansible.md) | Phase 5: 3 real VMs (Multipass + KVM in WSL), hardened and turned into a k3s cluster by Ansible, app deployed on top |
 | 9 | [docs/06-argocd.md](docs/06-argocd.md) | Phase 6: GitOps with Argo CD: merge = deploy, revert = rollback, CI bumps dev, prod by promotion PR |
+| 10 | [docs/07-monitoring.md](docs/07-monitoring.md) | Phase 7: metrics in the app, Prometheus + Grafana + Loki + Alertmanager installed by Argo CD, tested alerts, 2 real incidents |
 | ➕ | [docs/faq.md](docs/faq.md) | Every question asked along the way (Azure or not? what is kind? who owns the DB? …) |
 
 **How to use each guide:**
@@ -93,7 +94,7 @@ flowchart LR
 - [x] **Phase 4: Terraform (cluster and add-ons as code)** → [docs/04-terraform.md](docs/04-terraform.md) ✅
 - [x] **Phase 5: Ansible (provision VMs + install k3s)** → [docs/05-ansible.md](docs/05-ansible.md) ✅
 - [x] **Phase 6: CD / GitOps with Argo CD** → [docs/06-argocd.md](docs/06-argocd.md) ✅ (👤 GitHub setup for auto-deploy to dev: Step 6.7)
-- [ ] Phase 7: Monitoring & logging
+- [x] **Phase 7: Monitoring & logging** → [docs/07-monitoring.md](docs/07-monitoring.md) ✅ (👤 after merging: root → `main`, Step 7.8)
 - [ ] Phase 8: Azure sprint (30-day free trial: VNet, AKS, ACR, Key Vault with Terraform)
 
 > **Why Azure comes last:** the free trial credit ($200) expires **30 days after sign-up**.
@@ -106,7 +107,7 @@ flowchart LR
 cp .env.example .env                 # then set POSTGRES_PASSWORD
 docker compose up -d --build         # db → migrate → api
 curl localhost:8000/health           # {"status":"ok",...}
-docker compose run --rm tests        # 12 tests, own throwaway database
+docker compose run --build --rm tests  # 15 tests, own throwaway database (--build: never test a stale image)
 ```
 
 API docs: <http://localhost:8000/docs>
@@ -143,6 +144,20 @@ bash scripts/promote.sh                         # dev's version → a branch + c
 
 Deploy = merge a PR. Rollback = revert it. Cheat sheet: [docs/06-commands.md](docs/06-commands.md).
 
+## Quick start with monitoring (Phase 7, inside WSL Ubuntu)
+
+The same two Terraform layers; Argo CD then also installs Prometheus, Alertmanager, Grafana, Loki and Alloy.
+
+```bash
+kubectl -n argocd get applications              # + kube-prometheus-stack, loki, alloy → Synced Healthy
+kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
+# Grafana: http://grafana.localhost:8090 (user admin) → Dashboards → Task API
+# Prometheus: http://prometheus.localhost:8090/targets · Alertmanager: http://alertmanager.localhost:8090
+bash scripts/ci-local.sh helm                   # incl. the alert-rule unit tests (promtool)
+```
+
+Cheat sheet: [docs/07-commands.md](docs/07-commands.md). Needs ~1.3 GB RAM and a few GB on Docker's disk.
+
 ## Quick start with Ansible (Phase 5, inside WSL Ubuntu)
 
 One-time: `sudo snap install multipass` and Python 3.13 (deadsnakes PPA), see [docs/05 Steps 5.2–5.3](docs/05-ansible.md).
@@ -174,12 +189,15 @@ devops-project/
 │   ├── kind-cluster.yaml  ← local 3-node Kubernetes cluster
 │   ├── platform/          ← shared front door (Gateway) + namespaces (DevOps-owned)
 │   └── manifests/         ← the app as plain Kubernetes YAML, written by hand
-├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod / values-k3s); image.tag per env
-├── gitops/apps/           ← Phase 6: what Argo CD deploys: AppProject + taskapi-dev + taskapi-prod Applications
+├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod / values-k3s); image.tag per env;
+│                            since 0.3.0 also its ServiceMonitor, alert rules and Grafana dashboard
+├── gitops/
+│   ├── apps/              ← what Argo CD deploys: 2 AppProjects, taskapi-dev/prod (P6), kube-prometheus-stack, loki, alloy (P7)
+│   └── values/monitoring/ ← Phase 7: our settings for the 3 monitoring charts
 ├── terraform/
 │   ├── .tflint.hcl        ← Terraform linter rules
 │   ├── local/cluster/     ← layer 1: the kind cluster as code
-│   ├── local/platform/    ← layer 2: Envoy Gateway, metrics-server, namespaces, Gateway, Argo CD + root app
+│   ├── local/platform/    ← layer 2: Envoy Gateway, metrics-server, namespaces, Gateway, Argo CD + root app, monitoring namespace
 │   └── modules/k8s-platform/ ← reusable platform module (kind now, AKS in Phase 8)
 ├── lab/cloud-init.yaml    ← what each lab VM gets at birth: admin user "ops" + your SSH key
 ├── ansible/               ← Phase 5: inventory, roles (base, ssh_hardening, firewall, k3s, taskapi), playbooks
@@ -187,9 +205,10 @@ devops-project/
 │   └── Dockerfile         ← pinned checks image (ansible-lint, syntax check) for CI + ci-local
 ├── app/                   ← Task API (FastAPI + PostgreSQL)
 │   ├── Dockerfile         ← production multi-stage image (311 MB, non-root)
-│   ├── taskapi/           ← application code
+│   ├── taskapi/           ← application code (metrics.py: Prometheus metrics on port 9000)
 │   ├── migrations/        ← Alembic database migrations
 │   └── tests/             ← unit + integration tests
+├── tests/alerts/          ← Phase 7: unit tests for the app's alert rules (promtool)
 ├── scripts/
 │   ├── 00-install-tools.sh   ← installs kubectl, kind, terraform, helm, ansible, k9s
 │   ├── ci-local.sh           ← runs the CI checks locally before you push (`terraform` / `ansible` / `helm` = only those)
@@ -205,7 +224,8 @@ devops-project/
     ├── 03-kubernetes-helm.md
     ├── 04-terraform.md
     ├── 05-ansible.md
-    ├── 06-argocd.md       (+ 0N-commands.md: one-page cheat sheets)
+    ├── 06-argocd.md
+    ├── 07-monitoring.md   (+ 0N-commands.md: one-page cheat sheets)
     ├── git-github-basics.md ← Git & GitHub from zero (+ exercises)
     ├── github-handbook.md ← real outputs, every GitHub feature, programmer + DevOps cases
     ├── glossary.md        ← every term, plain English
