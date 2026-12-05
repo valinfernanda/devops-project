@@ -5,5 +5,5 @@ apiVersion: v2
 name: platform-gateway
 description: Shared front door of the cluster (EnvoyProxy + GatewayClass + Gateway)
 type: application
-version: 0.1.0
+version: 0.2.0 # 0.2.0: service.annotations (Phase 8, AKS static IP)
 appVersion: "v1.10.0" # the Envoy Gateway version these objects were written for

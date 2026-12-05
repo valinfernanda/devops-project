@@ -4,7 +4,8 @@
 #   lint ──────────────┐
 #                      ├──> test ──┐
 #   secrets ───────────┤           ├──> build (image → scan → push on main) ──> deploy-dev (main only)
-#   dependency-scan ───┘───────────┘
+#   dependency-scan ───┘───────────┘                                   └─> acr-import ─┘ (Phase 8, only
+#                                                                     when the Azure variables are set)
 #
 #   terraform (fmt → validate → tflint → Trivy config)   ← independent, Phase 4
 #   ansible   (hadolint → ansible-lint → syntax check)   ← independent, Phase 5
@@ -12,7 +13,8 @@
 #              + promtool: alert rules check + unit tests) ← Phase 7
 #
 # Explained step by step in docs/02-ci.md (Terraform job: docs/04-terraform.md, Step 4.10;
-# Ansible job: docs/05-ansible.md, Step 5.9; helm + deploy-dev: docs/06-argocd.md, Steps 6.6-6.7).
+# Ansible job: docs/05-ansible.md, Step 5.9; helm + deploy-dev: docs/06-argocd.md, Steps 6.6-6.7;
+# acr-import: docs/08-azure.md, Step 8.7).
 # =============================================================================
 name: CI
 
@@ -117,7 +119,9 @@ jobs:
         #                        (someone bumped a version and forgot to commit the lock file)
         # TF_DATA_DIR=/tmp/…   → keep the .terraform/ download folder inside the container
         run: |
-          for dir in terraform/local/cluster terraform/local/platform; do
+          # Phase 8: the 3 Azure layers too. -backend=false = no Azure login needed to validate.
+          for dir in terraform/local/cluster terraform/local/platform \
+                     terraform/azure/bootstrap terraform/azure/infra terraform/azure/platform; do
             echo "::group::$dir"
             docker run --rm -v "$PWD:/src" -w "/src/$dir" -e TF_DATA_DIR=/tmp/tfdata -e TF_IN_AUTOMATION=1 \
               --entrypoint sh "$TERRAFORM_IMAGE" -c \
@@ -179,30 +183,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # A "set" = the values files Argo CD layers for one environment: "dev+aks-dev" means
+      # values-dev.yaml, then values-aks-dev.yaml on top (Phase 8, AKS).
       - name: helm lint (with every environment's values)
         run: |
-          for env in dev prod k3s; do
-            docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict helm/taskapi -f "helm/taskapi/values-$env.yaml"
+          for set in dev prod k3s dev+aks-dev prod+aks-prod; do
+            files=(); for f in ${set//+/ }; do files+=(-f "helm/taskapi/values-$f.yaml"); done
+            docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict helm/taskapi "${files[@]}"
           done
 
       # helm template = exactly what Argo CD renders. kubeconform checks every object against
       # the Kubernetes API schema: -strict also rejects unknown fields (e.g. "replica:" typo).
       - name: Render each environment + validate the objects (kubeconform)
         run: |
-          for env in dev prod k3s; do
-            echo "::group::values-$env.yaml"
+          for set in dev prod k3s dev+aks-dev prod+aks-prod; do
+            echo "::group::values $set"
+            files=(); for f in ${set//+/ }; do files+=(-f "helm/taskapi/values-$f.yaml"); done
             docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" \
-              template taskapi helm/taskapi -n "taskapi-$env" -f "helm/taskapi/values-$env.yaml" \
+              template taskapi helm/taskapi -n "taskapi-${set%%+*}" "${files[@]}" \
             | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary \
                 -schema-location default -schema-location "$CRD_SCHEMAS" -
             echo "::endgroup::"
           done
 
-      # Only gitops/apps: gitops/values/ holds Helm values files, which are not Kubernetes objects.
-      - name: Validate gitops/apps (Application, AppProject)
+      # Only gitops/apps + gitops/aks: gitops/values/ holds Helm values files, not Kubernetes objects.
+      - name: Validate gitops/apps + gitops/aks (Application, AppProject, ClusterSecretStore)
         run: >-
           docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary
-          -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps
+          -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps /src/gitops/aks
 
       # Phase 7: the alert rules are code too. Render them from the chart, then
       #   promtool check rules → valid PromQL, valid rule file
@@ -351,10 +359,58 @@ jobs:
   # cluster credentials at all). It writes the new image tag into Git; Argo CD, inside the
   # cluster, sees the commit and deploys it. Prod is NOT bumped here: it changes only
   # through a reviewed pull request (scripts/promote.sh, docs/06-argocd.md Step 6.8).
+  # ---------------------------------------------------------------------------
+  # Phase 8: copy the new image from GHCR into the Azure Container Registry, so AKS pulls it
+  # from inside Azure. "az acr import" = Azure copies it server-side: no docker pull/push here.
+  #
+  # Login WITHOUT a stored secret (OIDC): GitHub signs a short-lived token saying "repo
+  # valinfernanda/devops-project, ref refs/heads/main"; Entra ID accepts it for the identity
+  # id-devopslab-github-ci because of its federated credential (terraform/azure/infra/identities.tf).
+  # The repository VARIABLES (not secrets: none of them is secret) come from
+  # `terraform output github_ci`. Not set (no Azure yet / trial over) → this job is skipped.
+  #
+  # No "environment:" on purpose: with one, GitHub's token says "environment:dev" instead of
+  # "ref:refs/heads/main" and Entra ID would refuse it (subject mismatch, docs/08 Step 8.7).
+  acr-import:
+    name: Copy image to Azure registry (ACR import)
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ACR_NAME != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # allows asking GitHub for the OIDC token
+      contents: read
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+    steps:
+      # Azure CLI is preinstalled on GitHub's Ubuntu runners: no extra action to trust and pin.
+      - name: Log in to Azure with GitHub's OIDC token (no secret)
+        run: |
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN"             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$token"
+          az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"             --federated-token "$token" --output none
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
+      - name: az acr import (GHCR → ACR, same tag)
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"   # the tag the build job pushed
+          # --force: re-running the job for the same commit overwrites instead of failing.
+          # GHCR package must be public (it is since Phase 3); private → add --username/--password.
+          az acr import --name "$ACR_NAME" --source "$IMAGE_NAME:$TAG" --image "taskapi:$TAG" --force
+          echo "### Imported \`taskapi:$TAG\` into $ACR_NAME.azurecr.io" >> "$GITHUB_STEP_SUMMARY"
+
   deploy-dev:
     name: Deploy to dev (bump image tag in Git)
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, acr-import]
+    # acr-import is SKIPPED when Azure isn't set up; a plain "needs" would then skip this job
+    # too. So: run when build succeeded and acr-import either succeeded or was skipped (when
+    # it runs, AKS only learns the new tag AFTER the image is in ACR: no ImagePullBackOff).
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.build.result == 'success'
+      && (needs.acr-import.result == 'success' || needs.acr-import.result == 'skipped')
     runs-on: ubuntu-24.04
     # Environment "dev": holds the DEPLOY_KEY secret, and only the main branch may use it
     # (set in Settings → Environments). Also lists every deployment in the repo's sidebar.

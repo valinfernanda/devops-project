@@ -1,0 +1,24 @@
+# AKS PROD (Phase 8): only the differences from values.yaml + values-prod.yaml.
+#   Argo CD: gitops/aks/apps/taskapi-prod.yaml renders values-prod.yaml FIRST, then this file
+#   (later files win). So the image TAG still comes from values-prod.yaml (CI and promote.sh
+#   keep editing that one line); this file only says how AKS differs from kind.
+# Explained in docs/08-azure.md, Step 8.6.
+image:
+  repository: acrdevopslabvf8a2.azurecr.io/taskapi
+httpRoute:
+  # The public address: DNS label of the static IP (terraform/azure/infra/aks.tf).
+  hostname: taskapi-vf8a2.westeurope.cloudapp.azure.com
+database:
+  name: taskapi_prod
+  externalHost: psql-devopslab-vf8a2.postgres.database.azure.com
+  externalSecret:
+    enabled: true
+postgres:
+  enabled: false
+# Two small nodes (2 vCPU / 4 GB each) also carry Argo CD and monitoring: fewer copies than on
+# kind. minAvailable 1 (not 2): with 2 pods a PDB of 2 would block every node upgrade/drain.
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 4
+podDisruptionBudget:
+  minAvailable: 1

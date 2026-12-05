@@ -43,9 +43,16 @@ database:
   name: taskapi
   user: taskapi
   # Name of an EXISTING Secret with key "password". Empty → the chart creates one with a
-  # random password (and keeps it across upgrades). In real prod the Secret would come
-  # from a vault (Azure Key Vault + External Secrets, Phase 8).
+  # random password (and keeps it across upgrades), unless externalSecret is on.
   existingSecret: ""
+  # Phase 8 (AKS): the password lives in Azure Key Vault. External Secrets Operator copies it
+  # into the Secret <release>-db (key "password") and keeps it up to date. The chart then
+  # creates NO random password. templates/externalsecret.yaml, docs/08-azure.md Step 8.6.
+  externalSecret:
+    enabled: false
+    storeName: azure-keyvault        # the ClusterSecretStore (gitops/aks/secret-store/)
+    remoteKey: taskapi-db-password   # secret name in Key Vault (terraform/azure/infra/keyvault.tf)
+    refreshInterval: 1h              # how often ESO re-reads Key Vault (a rotated password arrives within 1 h)
   # Host of an EXTERNAL database (e.g. Azure Database for PostgreSQL). Used only when
   # postgres.enabled is false.
   externalHost: ""

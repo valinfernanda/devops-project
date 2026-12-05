@@ -2,7 +2,7 @@
 
 Every technical term used in this project, in plain English, with where it first appears.
 Also: **HB** = [github-handbook](github-handbook.md).
-Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **P6** = [06-argocd](06-argocd.md) · **P7** = [07-monitoring](07-monitoring.md) · **Git** = [git-github-basics](git-github-basics.md).
+Phases: **P0** = [00-setup](00-setup.md) · **P1** = [01-app-docker](01-app-docker.md) · **P2** = [02-ci](02-ci.md) · **P3** = [03-kubernetes-helm](03-kubernetes-helm.md) · **P4** = [04-terraform](04-terraform.md) · **P5** = [05-ansible](05-ansible.md) · **P6** = [06-argocd](06-argocd.md) · **P7** = [07-monitoring](07-monitoring.md) · **P8** = [08-azure](08-azure.md) · **Git** = [git-github-basics](git-github-basics.md).
 Updated every phase.
 
 ---
@@ -44,7 +44,7 @@ Updated every phase.
 | **ConfigMap** | Kubernetes object holding NON-secret settings, injected into pods as env vars or files | P3 3.3 |
 | **CrashLoopBackOff** | Pod status: the container keeps crashing, Kubernetes waits longer before each restart | P3 3.1 |
 | **Apply** (`terraform apply`) | Carry out a plan: call the providers' APIs, then save the result in the state | P4 4.1 |
-| **Backend** (Terraform) | Where the state file is stored: `local` (a file) now, `azurerm` (a storage account) in Phase 8 | P4 4.3, 4.11 |
+| **Backend** (Terraform) | Where the state file is stored: `local` (a file), or `azurerm` (a blob in an Azure Storage Account, Phase 8 layers 1–2) | P4 4.3, 4.11, P8 8.2 |
 | **Cattle, not pets** | Treat servers/clusters as replaceable (rebuild from code) instead of hand-caring for each one | P4 4.5 |
 | **`count`** (Terraform) | Create 0..N copies of a resource; `count = 0` = don't create it (optional resource) | P4 4.6 |
 | **CRD** (CustomResourceDefinition) | Adds a new object type to Kubernetes (e.g. `Gateway`); objects of that type can only exist after the CRD is installed | P3 3.7, P4 4.7 |
@@ -75,6 +75,15 @@ Updated every phase.
 | **CD** (Continuous Delivery/Deployment) | Every change that passes CI is released automatically (to dev) or with one approval (prod) | P6 6.7 |
 | **Adopt** (Argo CD) | Take over objects that already exist (made by Helm) instead of recreating them | P6 6.5 |
 | **CRD catalog** | Community collection of JSON schemas for custom resource types, used by kubeconform | P6 6.7 |
+| **ACR (Azure Container Registry)** | Azure's image registry, inside Azure next to the cluster. Ours: `acrdevopslabvf8a2`, Basic, admin user off | P8 8.4 |
+| **AcrPull / AcrPush** | Azure roles on a registry: may pull images / may push and pull. AKS's nodes have AcrPull, the CI identity AcrPush | P8 8.4 |
+| **`az acr import`** | Azure copies an image from another registry (GHCR) into ACR server-side: no `docker pull/push` on your machine | P8 8.4, 8.7 |
+| **AKS (Azure Kubernetes Service)** | Managed Kubernetes: Azure runs the control plane (free on the Free tier), you pay for the node VMs | P8 8.1 |
+| **Azure CLI (`az`)** | Azure's command-line tool: log in, check quota, import images, get kubectl credentials. Terraform uses its login | P8 8.3 |
+| **Azure CNI overlay** | AKS networking where pods get IPs from a private range (10.244.0.0/16) that doesn't use VNet addresses; only nodes take VNet IPs | P8 8.4 |
+| **Budget (Azure)** | Spending threshold that sends e-mails (actual or forecast %). An alert, not a hard stop | P8 8.4 |
+| **Cilium** | eBPF-based networking for Kubernetes: routes pod traffic and enforces NetworkPolicy. AKS: `network_data_plane = "cilium"` | P8 8.4 |
+| **ClusterSecretStore** | External Secrets Operator object: "where secrets come from, and how to log in", for the whole cluster (can be limited to namespaces) | P8 8.6 |
 
 ## D–H
 
@@ -148,6 +157,14 @@ Updated every phase.
 | **GitOps** | Desired state in Git, changed only through Git, pulled and reconciled by an in-cluster agent | P6 6.1 |
 | **Health status** (Argo CD) | Is it working? Healthy, Progressing, Degraded, Missing | P6 6.1 |
 | **Hook** (Argo CD) | One-off object run at a moment of a sync: PreSync, Sync, PostSync | P6 6.4 |
+| **Delegated subnet** | A subnet handed to one Azure service (here PostgreSQL Flexible Server), which places its private IPs there | P8 8.4 |
+| **DNS label (public IP)** | A free name for a public IP: `<label>.<region>.cloudapp.azure.com`. Ours: `taskapi-vf8a2.westeurope.cloudapp.azure.com` | P8 8.4 |
+| **Entra ID** | Microsoft's identity system (formerly Azure AD): users, apps, managed identities, logins and tokens | P8 8.1 |
+| **External Secrets Operator (ESO)** | Kubernetes controller that reads ExternalSecret orders and writes normal Secrets from a vault (Key Vault, AWS, Vault…) | P8 8.6 |
+| **ExternalSecret** | "ESO, keep a Secret called X with the value of key Y from store Z." Git holds the order, never the value | P8 8.6 |
+| **Federated credential** | A rule on an Azure identity: "accept OIDC tokens from issuer X with subject Y as proof that you are me". Logins with no stored secret | P8 8.4 |
+| **Flexible Server (PostgreSQL)** | Azure Database for PostgreSQL: Azure runs backups, patches and the VM; you get a host name | P8 8.4 |
+| **Health probe (load balancer)** | The load balancer's regular check of each backend (TCP: port open? HTTP: a 200?) before sending it traffic | P8 8.5 |
 
 ## I–N
 
@@ -208,6 +225,9 @@ Updated every phase.
 | **Node token / join token** (k3s) | The secret an agent uses to join the server; read at run time, never stored | P5 5.6 |
 | **ignoreDifferences** | Argo CD setting: don't compare (and with `RespectIgnoreDifferences`, don't overwrite) some fields | P6 6.4 |
 | **kubeconform** | Validates Kubernetes YAML against the API's JSON schemas (`-strict`: no unknown fields) | P6 6.7 |
+| **Key Vault** | Azure's safe for secrets, keys and certificates; every access needs a login and a role, and is logged | P8 8.4 |
+| **Managed identity** | An identity for a program, created and rotated by Azure, with no password: system-assigned (belongs to one resource, e.g. AKS) or user-assigned (a resource of its own) | P8 8.1 |
+| **Node pool** | A group of identical VMs that run pods in AKS. Ours: `system`, 2 × Standard_B2s | P8 8.4 |
 
 ## O–R
 
@@ -272,6 +292,15 @@ Updated every phase.
 | **Pull-based deployment** | The cluster fetches what to run (Argo CD) instead of a tool pushing into it (`helm upgrade`) | P6 6.1 |
 | **Reconcile** | Compare desired (Git) with actual (cluster) and fix the difference, in a loop | P6 6.1 |
 | **Refresh** (Argo CD) | Re-read Git now instead of waiting for the next poll | P6 6.4 |
+| **OIDC token** | A short-lived signed note "I am this workload" from an issuer (GitHub, AKS). Fields: issuer, subject (who), audience (for whom) | P8 8.1, 8.7 |
+| **Partial backend configuration** | `backend "azurerm" { key = … }` in code, the rest from a file at init: `terraform init -backend-config=../backend.hcl` | P8 8.2 |
+| **Private DNS zone** | DNS names that resolve only inside linked VNets; the DB's name points to its private IP | P8 8.4 |
+| **Purge protection** | Key Vault setting: deleted vaults/secrets can't be permanently removed during the soft-delete period. Off in the lab, on in production | P8 8.4 |
+| **Quota (Azure)** | Max vCPUs a subscription may run per region and VM family. Can't be raised on a free trial | P8 8.3 |
+| **Region** | Where a data center is (`westeurope` = Amsterdam). Prices differ per region | P8 8.1 |
+| **Resource group** | A folder of Azure resources; deleting it deletes everything inside. AKS also makes its own `MC_…` group for its VMs | P8 8.1 |
+| **Resource provider** | An Azure service's API namespace (`Microsoft.ContainerService`…); registered once per subscription before use | P8 8.3 |
+| **Role assignment (Azure RBAC)** | "Identity X has role Y on scope Z" (subscription, resource group or one resource). Azure's way to grant access | P8 8.1 |
 
 ## S–Z
 
@@ -345,3 +374,8 @@ Updated every phase.
 | **Terminate** (sync) | Stop a running Argo CD sync; needed when it's stuck on an old (bad) commit | P6 6.4 |
 | **Worktree** (git) | A second folder with its own checked-out branch, sharing one repository | P6 6.9 |
 | **yq** | Command-line YAML editor (like `jq` for YAML); edits one key, keeps comments | P6 6.7 |
+| **Soft delete** | Deleted items are kept (Key Vault: 7–90 days; blobs: 7 days here) and can be recovered before they're really gone | P8 8.3, 8.4 |
+| **Static public IP** | A public IP address that stays the same until you delete it; the Gateway's Service uses ours through an annotation | P8 8.4, 8.5 |
+| **Subscription** | The Azure billing container; the free trial is one ($200 for 30 days). Holds resource groups | P8 8.1 |
+| **Tenant** | Your organisation in Entra ID (users, identities); made when you sign up. Holds subscriptions | P8 8.1 |
+| **Workload identity** | AKS feature: pods get OIDC tokens for their service account and trade them at Entra ID for Azure tokens. No secret in the cluster | P8 8.4, 8.6 |

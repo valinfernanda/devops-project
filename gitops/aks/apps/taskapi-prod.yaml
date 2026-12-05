@@ -1,0 +1,50 @@
+# =============================================================================
+# Application "taskapi-prod": "render helm/taskapi with values-prod.yaml from Git, and keep
+# namespace taskapi-prod equal to the result, forever".
+# Argo CD runs "helm template" (not "helm install"): there is no Helm release, so
+# "helm list" stays empty. Git history is the release history.
+# Explained in docs/06-argocd.md, Step 6.3.
+# AKS copy (Phase 8): values-aks-prod.yaml on top (registry, managed database, password from
+# Key Vault), and no ignoreDifferences: the chart renders an ExternalSecret instead of a random
+# password, the same on every render. docs/08-azure.md, Step 8.6.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskapi-prod
+  namespace: argocd
+  # No "resources-finalizer" on purpose: deleting this Application leaves the app RUNNING
+  # (Argo CD's safe default). Deleting a workload must be a deliberate, separate act.
+spec:
+  project: taskapi
+
+  source:
+    repoURL: https://github.com/valinfernanda/devops-project.git
+    targetRevision: main # the protected branch: only reviewed, CI-green commits get deployed
+    path: helm/taskapi
+    helm:
+      releaseName: taskapi # same name as the old "helm install taskapi", so every object keeps its name
+      valueFiles:
+        - values-prod.yaml     # relative to path: the image tag (CI / promote.sh edit this one)
+        - values-aks-prod.yaml # AKS differences, wins over the file above
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taskapi-prod
+
+  syncPolicy:
+    automated:
+      prune: true    # object removed from Git → removed from the cluster
+      selfHeal: true # object changed by hand (kubectl edit/scale) → changed back to Git's version
+    syncOptions:
+      - FailOnSharedResource=true     # refuse to take over an object another Application already manages
+      - PruneLast=true                # delete removed objects only after everything else is healthy
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+
+
+  # Shown as a clickable link in the Argo CD UI.
+  info:
+    - name: url
+      value: http://taskapi-vf8a2.westeurope.cloudapp.azure.com

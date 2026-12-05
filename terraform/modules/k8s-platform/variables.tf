@@ -6,6 +6,7 @@
 #   gateway_service_type           NodePort          LoadBalancer (public IP)
 #   gateway_node_port              30080             null (cloud picks)
 #   metrics_server_insecure_tls    true              false (AKS ships its own)
+#   gateway_service_annotations    {}                which static public IP to use
 # =============================================================================
 
 # --- Add-on versions (pinned; bump them on purpose, in a PR) -----------------
@@ -62,6 +63,12 @@ variable "gateway_node_port" {
     condition     = var.gateway_node_port == null ? true : (var.gateway_node_port >= 30000 && var.gateway_node_port <= 32767)
     error_message = "gateway_node_port must be null or in the NodePort range 30000-32767."
   }
+}
+
+variable "gateway_service_annotations" {
+  description = "Annotations on the Envoy proxy's Service. On AKS they pick the static public IP (azure-pip-name) and its resource group."
+  type        = map(string)
+  default     = {}
 }
 
 # --- Namespaces for the apps ---------------------------------------------------

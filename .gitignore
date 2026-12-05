@@ -5,6 +5,8 @@
 *.tfvars
 !example.tfvars
 .terraform.lock.hcl.bak
+# Phase 8: written by the bootstrap layer (terraform output -raw backend_config), one per person
+terraform/azure/backend.hcl
 # saved plans (terraform plan -out=tfplan): they can contain secret values in clear text
 tfplan
 *.tfplan

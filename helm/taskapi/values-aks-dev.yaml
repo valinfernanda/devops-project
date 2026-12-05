@@ -1,0 +1,19 @@
+# AKS DEV (Phase 8): only the differences from values.yaml + values-dev.yaml.
+#   Argo CD: gitops/aks/apps/taskapi-dev.yaml renders values-dev.yaml FIRST, then this file
+#   (later files win). So the image TAG still comes from values-dev.yaml (CI and promote.sh
+#   keep editing that one line); this file only says how AKS differs from kind.
+# Explained in docs/08-azure.md, Step 8.6.
+image:
+  # Same image, copied from GHCR into our Azure registry by CI (job "acr-import").
+  repository: acrdevopslabvf8a2.azurecr.io/taskapi
+httpRoute:
+  # NOT public: only prod gets the public IP. Reach dev with
+  #   kubectl -n taskapi-dev port-forward svc/taskapi 8000:80
+  enabled: false
+database:
+  name: taskapi_dev # one database per environment on the shared server (terraform/azure/infra)
+  externalHost: psql-devopslab-vf8a2.postgres.database.azure.com
+  externalSecret:
+    enabled: true
+postgres:
+  enabled: false # managed Azure Database for PostgreSQL instead of the StatefulSet

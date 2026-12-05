@@ -9,6 +9,9 @@ service:
   # Fixed NodePort for port 80, or null to let Kubernetes choose.
   # kind: 30080, because the cluster maps laptop 127.0.0.1:8090 → node:30080.
   nodePort: null
+  # Extra annotations on the proxy's Service. AKS (Phase 8): which static public IP to use,
+  # service.beta.kubernetes.io/azure-pip-name + azure-load-balancer-resource-group.
+  annotations: {}
 
 # Namespaces allowed to attach HTTPRoutes: only those with this label (set by the
 # platform on app namespaces). Safer than "All".

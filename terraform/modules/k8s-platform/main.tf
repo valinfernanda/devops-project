@@ -96,8 +96,9 @@ resource "helm_release" "gateway" {
   values = [yamlencode({
     gatewayName = var.gateway_name
     service = {
-      type     = var.gateway_service_type
-      nodePort = var.gateway_node_port
+      type        = var.gateway_service_type
+      nodePort    = var.gateway_node_port
+      annotations = var.gateway_service_annotations
     }
   })]
 

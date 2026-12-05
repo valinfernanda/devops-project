@@ -12,6 +12,11 @@ spec:
     kubernetes:
       envoyService:
         type: {{ .Values.service.type }}
+        {{- with .Values.service.annotations }}
+        # Cloud-specific settings of the load balancer (AKS: use OUR static IP, Phase 8 Step 8.5).
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         # "Cluster": a request arriving on ANY node reaches the Envoy pod, wherever it
         # runs. The default "Local" timed out on kind (traffic enters via the
         # control-plane node, where no Envoy pod runs): see Step 3.7.

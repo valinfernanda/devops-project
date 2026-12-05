@@ -384,3 +384,46 @@ GB on Docker's disk (images, 3 days of metrics and logs). What really slowed thi
 something else: the **3 Phase 5 VMs** were still running and used ~2 CPUs and ~4 GB, in the same WSL VM as
 Docker. Stop them when you don't need them ([Q17](#q17-do-the-3-vms-have-to-keep-running-what-do-they-cost-my-laptop)).
 And keep an eye on free space on D: (`Get-PSDrive D` in PowerShell): when it reached 0, Docker crashed.
+
+---
+
+## Q24. Why write all the Azure code before having an Azure account?
+
+Because the free trial is **$200 for 30 days, counted from sign-up**. Everything that can be checked offline
+(syntax, the provider's schema, formatting, tflint, Trivy, the chart for every environment) costs nothing and
+found 5 real problems ([docs/08 Step 8.2](08-azure.md)), including 3 resources whose arguments changed in
+azurerm 5.x. On sprint day the trial days go to running and learning, not to fixing typos. What can't be checked
+offline (names taken, quota, timings) is marked 🔮 in the guide.
+
+---
+
+## Q25. Where is the database password on Azure, and who can read it?
+
+In **Key Vault** (`kv-devopslab-vf8a2`, secret `taskapi-db-password`), put there by Terraform. Inside AKS, the
+**External Secrets Operator** copies it into the Kubernetes Secret `taskapi-db`, logging in with **workload
+identity** (no stored key). Readers: you (Secrets Officer, from Terraform), ESO's identity (Secrets User, this vault
+only), and only for the namespaces `taskapi-dev` / `taskapi-prod` (the ClusterSecretStore's `conditions`).
+It is **never in Git**: Git only holds the *order* (an ExternalSecret). It is in the Terraform state of layer 1,
+which is why that state lives in a Storage Account with no keys and Entra ID logins only.
+
+---
+
+## Q26. Does GitHub get an Azure password to push images into ACR?
+
+**No.** The CI job asks GitHub for a short-lived OIDC token ("repo valinfernanda/devops-project, branch main") and
+trades it at Entra ID for an Azure token, because the identity `id-devopslab-github-ci` has a **federated
+credential** for exactly that subject. The 4 repository *variables* (client id, tenant id, subscription id,
+registry name) are not secrets: without a valid token they're useless. A pull request or a fork gets a different
+subject and is refused. See [docs/08 Step 8.7](08-azure.md).
+
+---
+
+## Q27. Will Phase 8 break my kind cluster, and what happens after the 30 days?
+
+**kind:** no. Its root Application reads `gitops/apps`, which didn't change. The AKS-only files
+(`gitops/aks/`, `values-aks-*.yaml`) are only read by the AKS cluster. One visible difference: the next
+`terraform plan` in `terraform/local/platform` shows 1 in-place update (the gateway chart's version number).
+
+**After 30 days:** destroy in the order platform → infra → bootstrap ([docs/08 Step 8.8](08-azure.md)) and delete
+the GitHub variable `ACR_NAME`; CI then skips `acr-import` and works exactly like Phase 6–7. The code stays in the
+repo, validated on every PR, ready for the next subscription.

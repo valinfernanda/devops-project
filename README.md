@@ -25,6 +25,7 @@ we made along the way. Suggested order:
 | 8 | [docs/05-ansible.md](docs/05-ansible.md) | Phase 5: 3 real VMs (Multipass + KVM in WSL), hardened and turned into a k3s cluster by Ansible, app deployed on top |
 | 9 | [docs/06-argocd.md](docs/06-argocd.md) | Phase 6: GitOps with Argo CD: merge = deploy, revert = rollback, CI bumps dev, prod by promotion PR |
 | 10 | [docs/07-monitoring.md](docs/07-monitoring.md) | Phase 7: metrics in the app, Prometheus + Grafana + Loki + Alertmanager installed by Argo CD, tested alerts, 2 real incidents |
+| 11 | [docs/08-azure.md](docs/08-azure.md) | Phase 8: Azure as Terraform (state, VNet, AKS, ACR, Key Vault, managed PostgreSQL), secret-less logins (OIDC), the same platform module + Argo CD on AKS; code ready, 30-day sprint next |
 | ➕ | [docs/faq.md](docs/faq.md) | Every question asked along the way (Azure or not? what is kind? who owns the DB? …) |
 
 **How to use each guide:**
@@ -95,7 +96,9 @@ flowchart LR
 - [x] **Phase 5: Ansible (provision VMs + install k3s)** → [docs/05-ansible.md](docs/05-ansible.md) ✅
 - [x] **Phase 6: CD / GitOps with Argo CD** → [docs/06-argocd.md](docs/06-argocd.md) ✅ (👤 GitHub setup for auto-deploy to dev: Step 6.7)
 - [x] **Phase 7: Monitoring & logging** → [docs/07-monitoring.md](docs/07-monitoring.md) ✅ (👤 after merging: root → `main`, Step 7.8)
-- [ ] Phase 8: Azure sprint (30-day free trial: VNet, AKS, ACR, Key Vault with Terraform)
+- [ ] **Phase 8: Azure** → [docs/08-azure.md](docs/08-azure.md)
+  - [x] 8a: all code written and validated offline (3 Terraform layers, chart 0.4.0, `gitops/aks`, CI `acr-import`) ✅
+  - [ ] 8b: 👤 the 30-day sprint: sign up, apply, run, destroy (Steps 8.3–8.8)
 
 > **Why Azure comes last:** the free trial credit ($200) expires **30 days after sign-up**.
 > We build all the skills locally first, prepare the Azure Terraform code in advance, and only then
@@ -158,6 +161,22 @@ bash scripts/ci-local.sh helm                   # incl. the alert-rule unit test
 
 Cheat sheet: [docs/07-commands.md](docs/07-commands.md). Needs ~1.3 GB RAM and a few GB on Docker's disk.
 
+## Quick start on Azure (Phase 8, inside WSL Ubuntu, 👤 needs an Azure subscription)
+
+Three Terraform layers, in order; then Argo CD installs everything from `gitops/aks/apps`. Full runbook: [docs/08 Steps 8.3–8.8](docs/08-azure.md).
+
+```bash
+az login --use-device-code && export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+terraform -chdir=terraform/azure/bootstrap init && terraform -chdir=terraform/azure/bootstrap apply   # state storage
+terraform -chdir=terraform/azure/bootstrap output -raw backend_config > terraform/azure/backend.hcl
+terraform -chdir=terraform/azure/infra init -backend-config=../backend.hcl && terraform -chdir=terraform/azure/infra apply -var-file=my.tfvars
+terraform -chdir=terraform/azure/platform init -backend-config=../backend.hcl && terraform -chdir=terraform/azure/platform apply
+curl -s http://taskapi-vf8a2.westeurope.cloudapp.azure.com/health
+# at the end: destroy platform → infra → bootstrap
+```
+
+Cheat sheet: [docs/08-commands.md](docs/08-commands.md). ≈ $110–125 for 30 days running 24/7 (trial credit: $200).
+
 ## Quick start with Ansible (Phase 5, inside WSL Ubuntu)
 
 One-time: `sudo snap install multipass` and Python 3.13 (deadsnakes PPA), see [docs/05 Steps 5.2–5.3](docs/05-ansible.md).
@@ -189,16 +208,20 @@ devops-project/
 │   ├── kind-cluster.yaml  ← local 3-node Kubernetes cluster
 │   ├── platform/          ← shared front door (Gateway) + namespaces (DevOps-owned)
 │   └── manifests/         ← the app as plain Kubernetes YAML, written by hand
-├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod / values-k3s); image.tag per env;
-│                            since 0.3.0 also its ServiceMonitor, alert rules and Grafana dashboard
+├── helm/taskapi/          ← the same app as a Helm chart (values-dev / values-prod / values-k3s / values-aks-*); image.tag per env;
+│                            since 0.3.0 also its ServiceMonitor, alert rules and Grafana dashboard; 0.4.0: password from Key Vault
 ├── gitops/
 │   ├── apps/              ← what Argo CD deploys: 2 AppProjects, taskapi-dev/prod (P6), kube-prometheus-stack, loki, alloy (P7)
-│   └── values/monitoring/ ← Phase 7: our settings for the 3 monitoring charts
+│   ├── aks/               ← Phase 8: the same for AKS (+ External Secrets Operator, ClusterSecretStore → Key Vault)
+│   └── values/monitoring/ ← Phase 7: our settings for the 3 monitoring charts (+ an AKS overlay)
 ├── terraform/
 │   ├── .tflint.hcl        ← Terraform linter rules
 │   ├── local/cluster/     ← layer 1: the kind cluster as code
 │   ├── local/platform/    ← layer 2: Envoy Gateway, metrics-server, namespaces, Gateway, Argo CD + root app, monitoring namespace
-│   └── modules/k8s-platform/ ← reusable platform module (kind now, AKS in Phase 8)
+│   ├── azure/bootstrap/   ← Phase 8 layer 0: Storage Account for the Terraform state
+│   ├── azure/infra/       ← Phase 8 layer 1: VNet, AKS, ACR, Key Vault, PostgreSQL, identities, budget
+│   ├── azure/platform/    ← Phase 8 layer 2: the platform module on AKS
+│   └── modules/k8s-platform/ ← reusable platform module (kind AND AKS)
 ├── lab/cloud-init.yaml    ← what each lab VM gets at birth: admin user "ops" + your SSH key
 ├── ansible/               ← Phase 5: inventory, roles (base, ssh_hardening, firewall, k3s, taskapi), playbooks
 │   ├── site.yml           ← everything: provision.yml → k3s.yml → deploy-app.yml
@@ -225,7 +248,8 @@ devops-project/
     ├── 04-terraform.md
     ├── 05-ansible.md
     ├── 06-argocd.md
-    ├── 07-monitoring.md   (+ 0N-commands.md: one-page cheat sheets)
+    ├── 07-monitoring.md
+    ├── 08-azure.md        (+ 0N-commands.md: one-page cheat sheets)
     ├── git-github-basics.md ← Git & GitHub from zero (+ exercises)
     ├── github-handbook.md ← real outputs, every GitHub feature, programmer + DevOps cases
     ├── glossary.md        ← every term, plain English

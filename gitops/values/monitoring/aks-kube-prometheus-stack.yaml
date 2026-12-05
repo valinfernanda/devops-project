@@ -1,0 +1,21 @@
+# =============================================================================
+# AKS only (Phase 8), on top of kube-prometheus-stack.yaml (gitops/aks/apps/…, later file wins).
+#
+# On kind the Gateway listens on 127.0.0.1:8090: only you reach it. On AKS it has a PUBLIC IP,
+# and a Gateway sends a request wherever its Host header points. Prometheus and Alertmanager
+# have no login, so "curl -H 'Host: prometheus.localhost' http://<public ip>" would open them
+# to the whole internet. So: no routes at all; reach the UIs with kubectl port-forward
+# (docs/08-azure.md, Step 8.6). Production: an internal Gateway, or SSO in front.
+# =============================================================================
+prometheus:
+  route:
+    main:
+      enabled: false
+alertmanager:
+  route:
+    main:
+      enabled: false
+grafana:
+  route:
+    main:
+      enabled: false

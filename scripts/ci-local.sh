@@ -31,7 +31,8 @@ step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 terraform_checks() {
   step "9/11 Terraform: fmt, validate, tflint, Trivy config"
   docker run --rm -v "$PWD:/src" -w /src "$TERRAFORM_IMAGE" fmt -check -recursive -diff terraform && echo "fmt: ok"
-  for dir in terraform/local/cluster terraform/local/platform; do
+  for dir in terraform/local/cluster terraform/local/platform \
+             terraform/azure/bootstrap terraform/azure/infra terraform/azure/platform; do
     docker run --rm -v "$PWD:/src" -w "/src/$dir" -e TF_DATA_DIR=/tmp/tfdata -e TF_IN_AUTOMATION=1 \
       --entrypoint sh "$TERRAFORM_IMAGE" -c \
       "terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate -no-color" \
@@ -56,11 +57,16 @@ ansible_checks() {
 
 helm_checks() {
   step "11/11 Helm chart + gitops/: lint, render, kubeconform, alert rules (promtool)"
-  for env in dev prod k3s; do
-    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict --quiet helm/taskapi -f "helm/taskapi/values-$env.yaml"
-    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"       template taskapi helm/taskapi -n "taskapi-$env" -f "helm/taskapi/values-$env.yaml"       | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary           -schema-location default -schema-location "$CRD_SCHEMAS" - | sed "s|^|values-$env: |"
+  # A "set" = the values files Argo CD layers for one environment: "dev+aks-dev" = values-dev.yaml,
+  # then values-aks-dev.yaml on top (Phase 8). Namespace = taskapi-<first name>.
+  local set f files
+  for set in dev prod k3s dev+aks-dev prod+aks-prod; do
+    files=()
+    for f in ${set//+/ }; do files+=(-f "helm/taskapi/values-$f.yaml"); done
+    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE" lint --strict --quiet helm/taskapi "${files[@]}"
+    docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"       template taskapi helm/taskapi -n "taskapi-${set%%+*}" "${files[@]}"       | docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary           -schema-location default -schema-location "$CRD_SCHEMAS" - | sed "s|^|values $set: |"
   done
-  docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary     -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps | sed "s|^|gitops/apps: |"
+  docker run --rm -v "$PWD:/src" "$KUBECONFORM_IMAGE" -strict -summary     -schema-location default -schema-location "$CRD_SCHEMAS" /src/gitops/apps /src/gitops/aks | sed "s|^|gitops: |"
   # Phase 7: alert rules rendered from the chart → promtool check + unit tests (tests/alerts/)
   docker run --rm -v "$PWD:/src" -w /src "$HELM_IMAGE"     template taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml --show-only templates/prometheusrule.yaml     | docker run --rm -i "$YQ_IMAGE" '.spec' > tests/alerts/rendered-rules.yaml
   docker run --rm -v "$PWD/tests/alerts:/t" -w /t --entrypoint promtool "$PROMTOOL_IMAGE" check rules rendered-rules.yaml

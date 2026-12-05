@@ -25,10 +25,8 @@ podDisruptionBudget:
   minAvailable: 2
 postgres:
   storage: 5Gi
-  # On Azure (Phase 8) this becomes:
-  #   postgres.enabled: false
-  #   database.externalHost: <server>.postgres.database.azure.com
-  #   database.existingSecret: taskapi-db   (synced from Key Vault)
+  # On AKS (Phase 8) values-aks-prod.yaml switches this off: managed Azure PostgreSQL,
+  # password from Key Vault (database.externalSecret).
 monitoring:
   # Phase 7: OFF until prod runs an image WITH /metrics (anything built after the Phase 7
   # merge). Turn these on in the same PR that promotes such an image (docs/07, Step 7.8);
