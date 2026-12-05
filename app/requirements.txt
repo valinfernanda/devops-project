@@ -73,7 +73,7 @@ typing-inspection==0.4.5
     #   fastapi
     #   pydantic
     #   pydantic-settings
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.in
 uvloop==0.23.0
     # via uvicorn
