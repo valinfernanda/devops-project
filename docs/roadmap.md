@@ -51,7 +51,7 @@ flowchart TB
         s26["📏 26. The app measures<br/>itself (/metrics)"] --> s27["📊 27. Prometheus +<br/>Grafana + Loki"] --> s28["🔔 28. Alerts"] --> s29["🚨 29. Dashboards +<br/>2 real incidents"]
     end
 
-    subgraph P8["☁️ Phase 8: a real cloud (Azure, planned)"]
+    subgraph P8["☁️ Phase 8: a real cloud (Azure: code ready, sprint next)"]
         direction LR
         s30["🎟️ 30. Azure<br/>free trial"] --> s31["🏗️ 31. Terraform<br/>→ AKS"] --> s32["🔀 32. Move everything<br/>over"] --> s33["🧹 33. Tear it down<br/>(no bill)"]
     end
@@ -109,10 +109,10 @@ flowchart TB
 | 27 | 📊 Prometheus + Grafana + Loki (installed by Argo CD) | Numbers, graphs and logs in one place | [07](07-monitoring.md), Step 7.3–7.4 |
 | 28 | 🔔 Alerts: rules, unit tests, Alertmanager | Get told when something breaks | [07](07-monitoring.md), Step 7.5 |
 | 29 | 🚨 Dashboards (PromQL, LogQL) + 2 real incidents | Practice finding a problem from the graphs | [07](07-monitoring.md), Step 7.6–7.8 |
-| 30 | 🎟️ Azure free trial ($200, 30 days) | Planned: a short sprint, only after everything works locally | *no guide yet* |
-| 31 | 🏗️ Terraform against Azure: VNet, AKS, ACR, Key Vault | Planned: kind is replaced by a cloud cluster | *no guide yet* |
-| 32 | 🔀 Move Helm, Argo CD and monitoring over | Planned: the tools stay the same, only the cluster changes | *no guide yet* |
-| 33 | 🧹 `terraform destroy` | Planned: tear everything down so nothing keeps costing money | *no guide yet* |
+| 30 | 🎟️ Azure free trial ($200, 30 days) | A short sprint, only after everything works locally (all code written and validated first, 8a ✅) | [08](08-azure.md), Steps 8.2–8.3 |
+| 31 | 🏗️ Terraform against Azure: VNet, AKS, ACR, Key Vault, PostgreSQL | kind is replaced by a cloud cluster (3 layers, the same platform module) | [08](08-azure.md), Steps 8.4–8.5 |
+| 32 | 🔀 Move Helm, Argo CD and monitoring over | The tools stay the same, only the cluster changes (`gitops/aks`, password from Key Vault, CI copies images into ACR) | [08](08-azure.md), Steps 8.6–8.7 |
+| 33 | 🧹 `terraform destroy` | Tear everything down so nothing keeps costing money (order: platform → infra → bootstrap) | [08](08-azure.md), Step 8.8 |
 
 ## Three rules of thumb behind this order
 
