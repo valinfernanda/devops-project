@@ -24,7 +24,7 @@ spec:
         valueFiles:
           - $values/gitops/values/monitoring/kube-prometheus-stack.yaml
     - repoURL: https://github.com/valinfernanda/devops-project.git
-      targetRevision: feat/phase7-monitoring # TEMPORARY while testing the branch → "main" before merging
+      targetRevision: main # our values files, from the protected branch
       ref: values
   destination:
     server: https://kubernetes.default.svc

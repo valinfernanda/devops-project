@@ -3,7 +3,7 @@
 image:
   # The version running in dev. Since Phase 6 Git decides what runs: change this line
   # (CI does it after every push to main, Step 6.7) and Argo CD deploys it.
-  tag: local-phase7 # TEMPORARY: image loaded into kind with "kind load" (Step 7.4) → back before merging
+  tag: sha-98895cb
 replicaCount: 1
 app:
   logLevel: debug
