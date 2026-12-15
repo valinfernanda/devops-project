@@ -242,6 +242,100 @@ How Terraform computes a plan, in 3 steps:
 
 ### 📚 Concept: reading HCL in 2 minutes
 
+**HCL** (HashiCorp Configuration Language) is just **how `.tf` files are written**. HashiCorp makes Terraform,
+so they made their own format. It plays the same role YAML plays for Kubernetes and Helm. Same cluster, two formats:
+
+| YAML (`k8s/kind-cluster.yaml`, Phase 3) | HCL (`terraform/local/cluster/main.tf`, Phase 4) |
+|---|---|
+| `name: devops-lab` | `name = "devops-lab"` |
+| Groups by **indentation** (spaces) | Groups by **curly braces** `{ }` |
+| Quotes around text are optional | Text **must** be in quotes `"…"` |
+| `# comment` | `# comment` (same) |
+
+Every HCL block has the same shape: `type "label" "label" { key = value }`.
+
+#### Start with only 3 patterns
+
+You'll see many patterns in `.tf` files. These 3 are enough to read most of them. Each has a twin in Helm:
+
+**1. `var.x` = "take the value from somewhere else"**
+
+```hcl
+# variables.tf
+variable "cluster_name" {
+  default = "devops-lab"
+}
+
+# main.tf
+name = var.cluster_name        # → "devops-lab"
+```
+Change the name in **one** place and every `var.cluster_name` follows. Helm twin: `{{ .Values.replicaCount }}`.
+
+**2. `"${...}"` = "put a value inside a piece of text"**
+
+```hcl
+"http://localhost:${var.gateway_host_port}"     # gateway_host_port = 8090 → "http://localhost:8090"
+```
+
+**3. `count` = "create it or not"**
+
+```hcl
+count = 1        # create it
+count = 0        # don't create it
+
+count = var.install_metrics_server ? 1 : 0      # true → 1 (create), false → 0 (don't)
+```
+Helm twin: `{{ if … }}`, like the HPA that only exists in prod.
+
+#### `var` vs `local`: the one difference
+
+> **A `var` can be changed when you run the command. A `local` can't: you have to open the file and edit it.**
+
+```hcl
+variable "cluster_name" { default = "devops-lab" }    # a VAR
+locals { label = "gateway-access" }                    # a LOCAL
+```
+
+```bash
+terraform apply -var cluster_name=test     # ✅ works: the cluster is called "test". No file opened.
+terraform apply -var label=other           # ❌ Error: Value for undeclared variable
+                                           #    (there is no INPUT called "label"; it's locked inside the file)
+```
+
+So use a **`var`** when someone using the code should be able to change it (cluster name, laptop port `8090`),
+and a **`local`** to write something **once** instead of repeating it:
+
+```hcl
+locals {
+  app_labels = { "gateway-access" = "true", "pod-security.kubernetes.io/enforce" = "restricted" }
+}
+
+resource "kubernetes_namespace_v1" "dev" {
+  metadata {
+    name   = "taskapi-dev"
+    labels = local.app_labels       # written once…
+  }
+}
+resource "kubernetes_namespace_v1" "prod" {
+  metadata {
+    name   = "taskapi-prod"
+    labels = local.app_labels       # …used twice. Add a label in ONE place, both namespaces get it.
+  }
+}
+```
+Our real module does exactly this (`app_namespace_labels` in `terraform/modules/k8s-platform/main.tf`).
+A `local` can also be built from a `var`: `locals { context = "kind-${var.cluster_name}" }` → `"kind-devops-lab"`.
+Change the `var`, and the `local` follows by itself.
+
+#### Two you can skip for now
+
+| Pattern | Plain meaning | Makes sense after |
+|---|---|---|
+| `module.m.y` | Take the result `y` out of the module called `m` | Step 4.2 (what a module is) |
+| `data.t.n.attr` | **Read** something that already exists, without creating it (a `resource` creates, a `data` only reads, like `kubectl get`) | Step 4.6–4.7 (the platform layer reads the cluster layer) |
+
+#### The full cheat sheet (come back to it when you meet something new)
+
 ```hcl
 # a BLOCK: type, then labels, then { body }
 resource "kind_cluster" "this" {     # resource type = kind_cluster, local name = this
