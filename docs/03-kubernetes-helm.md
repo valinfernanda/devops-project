@@ -1855,6 +1855,149 @@ No `kubectl rollout restart` needed this time: compare with Experiment E.
 | `values-prod.yaml` | 🛠️ DevOps (with app team input) | Capacity, autoscaling, disruption budget |
 | The image tag deployed | 🤖 CI / GitOps (Phase 6) | Never typed by hand in production |
 
+### 📚 Concept: from your code to a running pod, step by step
+
+If Helm still feels foggy, read this part slowly. It puts everything from Phase 1 to Step 3.9 in one line.
+
+#### First: "install Helm" means two different things
+
+| You say | What it really is | How often |
+|---|---|---|
+| "Install Helm" | Put the **Helm program** on your laptop | **Once**. Already done in Phase 0 |
+| "Install the app with Helm" | Run `helm upgrade --install …` to put an **app** into the cluster | **Every time** you deploy |
+
+**Helm runs on your laptop, not inside the cluster.** It's like `kubectl`: you type on the laptop, Helm sends
+the result to the cluster.
+
+#### The picture: 3 things once, then a loop forever
+
+```mermaid
+flowchart TB
+    subgraph once["🧰 Once"]
+        direction LR
+        a["💻 Helm on the laptop<br/>(Phase 0)"]
+        b["🏗️ The place is ready<br/>cluster, Envoy, Gateway, namespace<br/>(k8s-up.sh now, Terraform in Phase 4)"]
+        c["📦 The app's chart<br/>helm/taskapi"]
+    end
+
+    subgraph loop["🔁 Every new version, again and again"]
+        s1["1️⃣ Code changes<br/>git push"] --> s2["2️⃣ CI builds an image<br/>→ GHCR"]
+        s2 --> s3["3️⃣ helm upgrade<br/>Helm fills the chart, sends YAML"]
+        s3 --> s4["4️⃣ Kubernetes runs it<br/>pulls image, rolling update"]
+        s4 --> s5{"5️⃣ Healthy?"}
+        s5 -->|"✅ yes: wait for the next change"| s1
+        s5 -->|"❌ no: helm rollback"| s4
+    end
+
+    once ==> s3
+
+    classDef setup fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A
+    classDef step fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef helm fill:#EEEDFE,stroke:#534AB7,color:#26215C
+    class a,b,c setup
+    class s1,s2,s4,s5 step
+    class s3 helm
+```
+
+Gray boxes are done **once**. Green boxes are the **loop**: every new version of the app goes around it again.
+The purple box is the only place where Helm works.
+
+#### The same thing as commands
+
+**Once:**
+
+```bash
+# 0a. Helm is on the laptop (Phase 0) and the laptop can reach the cluster
+helm version
+kubectl get nodes
+
+# 0b. The place is ready: cluster + Envoy + Gateway "main" + namespace taskapi-dev
+bash scripts/k8s-up.sh          # Phase 3 way (Phase 4: terraform apply)
+
+# 0c. The chart already exists in the repo
+ls helm/taskapi                 # Chart.yaml, values*.yaml, templates/
+```
+
+**The loop, every new version:**
+
+```bash
+# 1. A programmer changes the code and pushes it
+git push
+
+# 2. CI tests it and builds a new image. Automatic, you type nothing. The result:
+#    ghcr.io/valinfernanda/taskapi:sha-abc1234
+
+# 3. Install or update the app with Helm
+helm upgrade --install taskapi helm/taskapi -n taskapi-dev -f helm/taskapi/values-dev.yaml \
+  --set image.tag=sha-abc1234 --wait
+
+# 4. Kubernetes runs it: look at the pods
+kubectl -n taskapi-dev get pods
+
+# 5. Check it. Broken? Go back to the last good revision
+curl -s http://taskapi-dev.localhost:8090/health
+helm history taskapi -n taskapi-dev
+helm rollback taskapi 1 -n taskapi-dev --wait
+```
+
+How to read the Helm command in step 3:
+
+| Part | Meaning |
+|---|---|
+| `upgrade --install` | Install it if it isn't there yet, update it if it is (safe to run again) |
+| `taskapi` | The release name (you pick it) |
+| `helm/taskapi` | The chart folder |
+| `-n taskapi-dev` | Which namespace |
+| `-f helm/taskapi/values-dev.yaml` | The dev settings |
+| `--set image.tag=sha-abc1234` | Which image version |
+| `--wait` | Wait until the pods are ready |
+
+#### Inside step 3: what Helm actually does
+
+Follow **one line**, the number of pods, from the chart to a running pod:
+
+1. **Helm reads the template.** `templates/deployment.yaml` has a blank: `replicas: {{ .Values.replicaCount }}`
+2. **Helm reads the values.** A later one wins over an earlier one:
+
+   | Order | Source | `replicaCount` |
+   |---|---|---|
+   | 1 | `values.yaml` (defaults) | 2 |
+   | 2 | `-f values-dev.yaml` | **1** ← wins |
+   | 3 | `--set replicaCount=…` | (not used here) |
+
+3. **Helm fills the blank** → plain YAML: `replicas: 1`. The same kind of YAML you wrote by hand in `k8s/manifests/`.
+4. **Helm sends all the YAML to Kubernetes**, like `kubectl apply` for every file at once.
+5. **Helm writes down a revision** ("revision 2: this YAML, these values"). That's what `helm history` shows
+   and what `helm rollback` goes back to.
+6. **Helm is done.** From here **Kubernetes** does the work: it creates the pods, and the **node** downloads the
+   image. Helm never downloads images. That's why a wrong image tag shows up as `ImagePullBackOff` on the pod,
+   while `helm upgrade` itself says success.
+
+See steps 1–3 yourself. This only prints YAML: it changes nothing and doesn't even need a cluster:
+
+```bash
+helm template taskapi helm/taskapi -f helm/taskapi/values-dev.yaml  -s templates/deployment.yaml | grep replicas
+helm template taskapi helm/taskapi -f helm/taskapi/values-prod.yaml -s templates/deployment.yaml | grep replicas
+```
+```
+  replicas: 1
+```
+Dev prints `replicas: 1`. Prod prints **nothing**: prod uses the HPA, so the chart leaves `replicas` out on
+purpose. Same template, different values, different YAML. That's Helm in one sentence.
+
+#### Why the app is in Helm, not in Terraform
+
+| | Terraform (Phase 4) | Helm |
+|---|---|---|
+| Builds | The **place**: cluster, Envoy, Gateway, namespaces | The **app**: Deployment, Service, HTTPRoute, Postgres, migrate Job |
+| Changes | Rarely (once a month or less) | Often (every new image, many times a day) |
+| Run by | The DevOps team | The app team or CI |
+
+If the app lived in Terraform, every small deploy would go through the same tool that owns the cluster and its
+front door. One mistake in a daily deploy could change the cluster. Kept apart, a daily deploy can only touch
+the app. That's why every `k8s/manifests/` file moved into the Helm chart, and only `kind-cluster.yaml` and
+`k8s/platform/` move to Terraform in Phase 4.
+
 ### Rebuild everything with one command
 [`scripts/k8s-up.sh`](../scripts/k8s-up.sh) chains Steps 3.2, 3.7, 3.8 G (metrics-server) and 3.9. It's
 **idempotent** (`helm upgrade --install`, `kubectl apply`, "cluster already exists" check), so you can run it
