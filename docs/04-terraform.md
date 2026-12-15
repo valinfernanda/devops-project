@@ -167,6 +167,51 @@ Step 3.1, applied to the things *around* the app.
 | **Plan** | The difference between code and state/reality: what Terraform *would* do | `terraform plan` |
 | **Apply** | Carry out a plan: call the providers' APIs, then update the state | `terraform apply` |
 
+### 📚 Concept: provider + resource, from the command you already know
+
+If the table above feels abstract, start from Step 3.2. There you **typed a command**:
+
+```bash
+kind create cluster --name devops-lab
+```
+
+In Terraform you **write down what you want** instead, in a `.tf` file:
+
+```hcl
+provider "kind" {}                  # 2. WHO can build it: the "kind" plugin
+
+resource "kind_cluster" "this" {    # 1. WHAT you want: one thing of type kind_cluster (local name "this")
+  name = "devops-lab"               #    its setting
+}
+```
+
+```bash
+terraform init      # download the "kind" provider (once)
+terraform apply     # 3. DO it: Terraform asks the kind provider to create the cluster
+```
+
+Same result as the typed command, but the wish now **lives in a file** (in Git, reviewable, repeatable).
+
+| Word | One sentence |
+|---|---|
+| **Resource** | One thing you want to exist, written in a file |
+| **Provider** | The plugin that knows how to build that kind of thing. Terraform itself knows nothing about kind, Helm or Azure |
+| **Apply** | The command that actually builds it |
+
+**Every system has its own provider**, and that's why every resource type **starts with the provider's name**:
+
+| You want to create… | Provider | Resource type (prefix = provider) | Where in our code |
+|---|---|---|---|
+| A kind cluster | `kind` (`tehcyx/kind`) | **`kind`**`_cluster` | `local/cluster/main.tf` |
+| A Helm chart install (Envoy Gateway, metrics-server, Argo CD…) | `helm` (`hashicorp/helm`) | **`helm`**`_release` | `modules/k8s-platform/` |
+| A Kubernetes object (a namespace, a Secret) | `kubernetes` (`hashicorp/kubernetes`) | **`kubernetes`**`_namespace_v1`, **`kubernetes`**`_secret_v1` | `modules/k8s-platform/` |
+| A random password | `random` (`hashicorp/random`) | **`random`**`_password` | `modules/k8s-platform/monitoring.tf` |
+| Things on Azure (Phase 8) | `azurerm` (`hashicorp/azurerm`) | **`azurerm`**`_kubernetes_cluster`, **`azurerm`**`_resource_group`… | Phase 8 |
+
+So when you read `resource "helm_release" "envoy_gateway"`, you can tell without opening any docs:
+**`helm`** = the Helm provider builds it, **`_release`** = it's a Helm release (an installed chart),
+**`envoy_gateway`** = our own name for it. It's Step 3.7's `helm install eg …`, written as code.
+
 ### 📚 Concept: the workflow (memorize this loop)
 
 ```mermaid
