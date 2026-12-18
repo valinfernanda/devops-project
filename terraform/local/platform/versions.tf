@@ -16,7 +16,7 @@ terraform {
     # GitHub Actions, we let a brand-new release settle; Dependabot proposes the bump.
     kubernetes = {
       source  = "hashicorp/kubernetes"
-      version = "= 3.5.0"
+      version = "3.6.0"
     }
     # Makes the Grafana admin password (Phase 7). Generated once, kept in the state.
     random = {
